@@ -1,0 +1,64 @@
+{
+  "supportedInterfaces": [
+    {
+      "url": "http://network-fulfillment-a2a.warehouse-systems.svc.cluster.local:8093/",
+      "protocolBinding": "JSONRPC",
+      "protocolVersion": "1.0"
+    }
+  ],
+  "capabilities": {
+    "pushNotifications": false,
+    "streaming": false
+  },
+  "defaultInputModes": [
+    "application/json",
+    "text/plain"
+  ],
+  "defaultOutputModes": [
+    "application/json",
+    "text/plain"
+  ],
+  "description": "Network Fulfillment agent for the Warehouse Execution System: the anti-corruption layer between the fleet and the external retail fulfillment network. Read-only. Answers where the network's demand stands (one order by its network reference, or the orders in a state, with both vocabularies per line and whether the acknowledgement deadline has passed unanswered) and what availability this context would advertise to the network (the throughput-constrained advertised quantity per SKU and site). It never changes state: shipment confirmation is REST only and demand enters only by polling the network. No customer PII exists in any answer.",
+  "name": "network-fulfillment",
+  "provider": {
+    "organization": "IQVO",
+    "url": "https://github.com/IQVO/network-fulfillment"
+  },
+  "skills": [
+    {
+      "description": "Read network orders. With networkRef (the network's own purchase-order reference, e.g. po-4711): that one order, or a not-found problem. With state (NEW, SUBMITTED, ACKNOWLEDGED, REJECTED or CONFIRMED): every order in that state; with neither: every order. NEW is the unanswered working set the acknowledgement sweep acts on, SUBMITTED an acknowledgement told to the network but not yet reconciled. networkRef and state are mutually exclusive. Each order carries both vocabularies per line (the network's product id and the resolved SKU), its state, the acknowledgement deadline and whether that deadline has passed unanswered. Never carries ship-to PII.",
+      "examples": [
+        "{\"skill\":\"network_demand_status\",\"arguments\":{\"networkRef\":\"po-4711\"}}",
+        "{\"skill\":\"network_demand_status\",\"arguments\":{\"state\":\"NEW\"}}"
+      ],
+      "id": "network_demand_status",
+      "inputModes": [
+        "application/json"
+      ],
+      "name": "Where the network's demand stands",
+      "tags": [
+        "network-fulfillment",
+        "orders",
+        "read"
+      ]
+    },
+    {
+      "description": "Read the currently stored CapabilityOffers: the throughput-constrained advertised quantity this context would tell the network it can ship, per SKU and site, and whether that figure is limited by physical stock (PHYSICAL) or by the process path's remaining admission capacity before its next cutoff (THROUGHPUT_CONSTRAINED). Optionally narrow by sku and/or siteId. The offer is persisted and recomputed by the OLTP service; this skill reads the latest snapshot and computes nothing.",
+      "examples": [
+        "{\"skill\":\"advertised_availability\",\"arguments\":{}}",
+        "{\"skill\":\"advertised_availability\",\"arguments\":{\"sku\":\"sku-1\",\"siteId\":\"site-1\"}}"
+      ],
+      "id": "advertised_availability",
+      "inputModes": [
+        "application/json"
+      ],
+      "name": "Availability this context advertises to the network",
+      "tags": [
+        "network-fulfillment",
+        "capability",
+        "read"
+      ]
+    }
+  ],
+  "version": "f4acb13-arm64"
+}
