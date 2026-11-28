@@ -1,0 +1,36 @@
+# network-fulfillment 2.0.6 (v2.0.6, f4acb13) - System Assets & Interaction Standard v0.4
+apiVersion: warehouse/application/v1
+application:
+  id: network-fulfillment
+  name: Network Fulfillment
+  kind: bounded-context
+  version: 2.0.6
+  description: Network Fulfillment — the Anti-Corruption Layer that sells this warehouse's fulfillment
+    capability to an external retail network (Amazon Vendor Direct Fulfillment), translating network demand
+    into order-management orders and never letting the network's vocabulary leak inward
+  repository: https://github.com/IQVO/network-fulfillment
+  owners:
+  - claudioed
+  lifecycle: production
+subdomain:
+  id: wes
+  name: WES
+  summary: 'Warehouse Execution System: planning, releasing and executing work on the floor.'
+boundedContext:
+  id: network-fulfillment
+  name: Network Fulfillment
+  classification: Supporting
+  tier: WES, external network edge (anti-corruption layer)
+  purpose: 'Anti-corruption layer between the fleet and an external retail fulfillment network (Amazon
+    Selling Partner API): network-originated demand, the acknowledgement clock and capacity-aware advertised
+    availability.'
+  publishes:
+  - warehouse.network-fulfillment.analytics
+  - warehouse.network-fulfillment.events
+tags:
+- network-order
+- capability-offer
+- operation
+- report
+assets: system-assets.yaml
+interactions: interactions.yaml

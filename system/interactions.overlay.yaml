@@ -1,0 +1,854 @@
+# Interactions of network-fulfillment (STANDARD.md Part B) at release v2.0.6: every call this
+# context MAKES (technology + operation + business) and every event it consumes (subscriptions).
+#
+# Business facets (capability / process / purpose / criticality / onFailure) are authored from the
+# repo's ADRs, rules and code at the release tag; the builder proves the references, not the meaning.
+#
+# Outbound REST (distinct (use case, producer operation) pairs, read from internal/adapters/outbound/*):
+#   vendor-connectivity (the retail network's Vendor API client, internal/adapters/outbound/retailnetwork,
+#   live mode only), order-management (Planner), inventory-storage (inventoryclient), product-master
+#   (productmaster) and inbound-receiving (inboundreceiving). The stub gateway (NETWORK_MODE=stub, the
+#   default) makes none of the vendor calls. The cluster-side MCP and A2A surfaces are read-only: they
+#   trigger no use case here.
+#
+# Schedule refs name the Go function that drives the use case on a ticker/poll (cmd/netfulfil workers,
+# inboundLoop.run in cmd/netfulfil/inbound.go, poller.Poller.Run).
+apiVersion: warehouse/interactions/v1
+application: ../application.yaml
+
+interactions:
+
+  # --- ReceiveNetworkDemand
+  - id: receive-network-demand-publish-network-order-received
+    technology: event.publish
+    operation:
+      asset: network-fulfillment/asyncapi
+      id: consumeNetworkFulfillmentEvents
+      effect: write
+      event: { channel: warehouse.network-fulfillment.events, type: com.warehouse.wes.network-fulfillment.networkorder.NetworkOrderReceived }
+    business:
+      capability: network-demand.acknowledgement
+      process: network-demand-answering
+      useCase: ReceiveNetworkDemand
+      triggers:
+        - { kind: schedule, ref: Poller.Run, actor: system }
+      purpose: "Record that the network sent a purchase order and its acknowledgement clock is running."
+      criticality: best-effort
+      onFailure: outbox-retry
+  - id: receive-network-demand-publish-network-order-received-analytics
+    technology: event.publish
+    operation:
+      asset: network-fulfillment/asyncapi
+      id: consumeNetworkFulfillmentAnalytics
+      effect: write
+      event: { channel: warehouse.network-fulfillment.analytics, type: com.warehouse.wes.network-fulfillment.networkorder.NetworkOrderReceived }
+    business:
+      capability: network-demand.acknowledgement
+      process: network-demand-answering
+      useCase: ReceiveNetworkDemand
+      triggers:
+        - { kind: schedule, ref: Poller.Run, actor: system }
+      purpose: "Record that the network sent a purchase order (analytics copy for the acknowledgement report)."
+      criticality: best-effort
+      onFailure: outbox-retry
+  - id: receive-network-demand-publish-network-order-submitted
+    technology: event.publish
+    operation:
+      asset: network-fulfillment/asyncapi
+      id: consumeNetworkFulfillmentEvents
+      effect: write
+      event: { channel: warehouse.network-fulfillment.events, type: com.warehouse.wes.network-fulfillment.networkorder.NetworkOrderSubmitted }
+    business:
+      capability: network-demand.acknowledgement
+      process: network-demand-answering
+      useCase: ReceiveNetworkDemand
+      triggers:
+        - { kind: schedule, ref: Poller.Run, actor: system }
+      purpose: "Announce that the order was accepted and the acknowledgement was submitted, pending the network's confirmation."
+      criticality: best-effort
+      onFailure: outbox-retry
+  - id: receive-network-demand-publish-network-order-submitted-analytics
+    technology: event.publish
+    operation:
+      asset: network-fulfillment/asyncapi
+      id: consumeNetworkFulfillmentAnalytics
+      effect: write
+      event: { channel: warehouse.network-fulfillment.analytics, type: com.warehouse.wes.network-fulfillment.networkorder.NetworkOrderSubmitted }
+    business:
+      capability: network-demand.acknowledgement
+      process: network-demand-answering
+      useCase: ReceiveNetworkDemand
+      triggers:
+        - { kind: schedule, ref: Poller.Run, actor: system }
+      purpose: "Analytics copy of the order moving to SUBMITTED (claimed by the projector, no report effect)."
+      criticality: best-effort
+      onFailure: outbox-retry
+  - id: receive-network-demand-publish-network-order-rejected
+    technology: event.publish
+    operation:
+      asset: network-fulfillment/asyncapi
+      id: consumeNetworkFulfillmentEvents
+      effect: write
+      event: { channel: warehouse.network-fulfillment.events, type: com.warehouse.wes.network-fulfillment.networkorder.NetworkOrderRejected }
+    business:
+      capability: network-demand.acknowledgement
+      process: network-demand-answering
+      useCase: ReceiveNetworkDemand
+      triggers:
+        - { kind: schedule, ref: Poller.Run, actor: system }
+      purpose: "Announce that the whole order was refused at receipt (untranslatable SKU or infeasible deadline)."
+      criticality: best-effort
+      onFailure: outbox-retry
+  - id: receive-network-demand-publish-network-order-rejected-analytics
+    technology: event.publish
+    operation:
+      asset: network-fulfillment/asyncapi
+      id: consumeNetworkFulfillmentAnalytics
+      effect: write
+      event: { channel: warehouse.network-fulfillment.analytics, type: com.warehouse.wes.network-fulfillment.networkorder.NetworkOrderRejected }
+    business:
+      capability: network-demand.acknowledgement
+      process: network-demand-answering
+      useCase: ReceiveNetworkDemand
+      triggers:
+        - { kind: schedule, ref: Poller.Run, actor: system }
+      purpose: "Analytics copy of the refusal at receipt, with its rejection reason."
+      criticality: best-effort
+      onFailure: outbox-retry
+  - id: receive-network-demand-call-poll-purchase-orders
+    technology: rest
+    operation:
+      asset: vendor-connectivity/openapi
+      id: pollPurchaseOrders
+      effect: read
+      rest: { method: GET, path: /vendor/purchase-orders }
+    business:
+      capability: network-demand.acknowledgement
+      process: network-demand-answering
+      useCase: ReceiveNetworkDemand
+      triggers:
+        - { kind: schedule, ref: Poller.Run, actor: system }
+      purpose: "Read the vendor's purchase orders created since the last poll (paged)."
+      criticality: blocking
+      onFailure: "no new demand is read this tick; the poller keeps its watermark and polls again"
+  - id: receive-network-demand-call-list-vendor-nodes
+    technology: rest
+    operation:
+      asset: vendor-connectivity/openapi
+      id: listVendorNodes
+      effect: read
+      rest: { method: GET, path: /vendor/nodes }
+    business:
+      capability: network-demand.acknowledgement
+      process: network-demand-answering
+      useCase: ReceiveNetworkDemand
+      triggers:
+        - { kind: schedule, ref: Poller.Run, actor: system }
+      purpose: "List the vendor's nodes on the poll tick so each configured site maps to a network node."
+      criticality: degradable
+      onFailure: "node convergence is skipped this tick and retried on the next poll"
+  - id: receive-network-demand-call-register-vendor-node
+    technology: rest
+    operation:
+      asset: vendor-connectivity/openapi
+      id: registerVendorNode
+      effect: write
+      rest: { method: POST, path: /vendor/nodes }
+    business:
+      capability: network-demand.acknowledgement
+      process: network-demand-answering
+      useCase: ReceiveNetworkDemand
+      triggers:
+        - { kind: schedule, ref: Poller.Run, actor: system }
+      purpose: "Register a configured site as a vendor node when the network has none for it."
+      criticality: degradable
+      onFailure: "the site stays without a node; registration is retried on the next poll tick"
+  - id: receive-network-demand-call-get-transaction
+    technology: rest
+    operation:
+      asset: vendor-connectivity/openapi
+      id: getTransaction
+      effect: read
+      rest: { method: GET, path: "/vendor/transactions/{transactionId}" }
+    business:
+      capability: network-demand.acknowledgement
+      process: network-demand-answering
+      useCase: ReceiveNetworkDemand
+      triggers:
+        - { kind: schedule, ref: Poller.Run, actor: system }
+      purpose: "Read the outcome of the node registration transaction to store the new nodeId."
+      criticality: degradable
+      onFailure: "the node registration stays unsettled until the next poll tick"
+  - id: receive-network-demand-call-submit-acknowledgement
+    technology: rest
+    operation:
+      asset: vendor-connectivity/openapi
+      id: submitAcknowledgement
+      effect: write
+      rest: { method: POST, path: /vendor/acknowledgements }
+    business:
+      capability: network-demand.acknowledgement
+      process: network-demand-answering
+      useCase: ReceiveNetworkDemand
+      triggers:
+        - { kind: schedule, ref: Poller.Run, actor: system }
+      purpose: "Answer the purchase order in full: accept it, or reject it with a reason."
+      criticality: blocking
+      onFailure: "the order stays recorded and unanswered; the poller redelivers it and the answer is resent from the stored ledger row"
+  - id: receive-network-demand-call-get-purchase-order
+    technology: rest
+    operation:
+      asset: vendor-connectivity/openapi
+      id: getPurchaseOrder
+      effect: read
+      rest: { method: GET, path: "/vendor/purchase-orders/{poNumber}" }
+    business:
+      capability: network-demand.acknowledgement
+      process: network-demand-answering
+      useCase: ReceiveNetworkDemand
+      triggers:
+        - { kind: schedule, ref: Poller.Run, actor: system }
+      purpose: "On a 409 already-acknowledged answer, read the purchase order to follow the transaction the network already holds."
+      criticality: degradable
+      onFailure: "the transaction id of an already-acknowledged order is not recovered this attempt"
+  - id: receive-network-demand-call-receive-order
+    technology: rest
+    operation:
+      asset: order-management/openapi
+      id: receiveOrder
+      effect: write
+      rest: { method: POST, path: /orders }
+    business:
+      capability: network-demand.acknowledgement
+      process: network-demand-answering
+      useCase: ReceiveNetworkDemand
+      triggers:
+        - { kind: schedule, ref: Poller.Run, actor: system }
+      purpose: "Raise a held order for the demand and ask order-management whether the required ship-by is feasible."
+      criticality: blocking
+      onFailure: "no held order and no verdict: the order stays NEW and the poller resumes it until the acknowledgement window closes"
+  - id: receive-network-demand-call-cancel-order
+    technology: rest
+    operation:
+      asset: order-management/openapi
+      id: cancelOrder
+      effect: write
+      rest: { method: DELETE, path: "/orders/{id}" }
+    business:
+      capability: network-demand.acknowledgement
+      process: network-demand-answering
+      useCase: ReceiveNetworkDemand
+      triggers:
+        - { kind: schedule, ref: Poller.Run, actor: system }
+      purpose: "Cancel the held order when the demand is refused, so its reservations are freed."
+      criticality: blocking
+      onFailure: "the rejection is not recorded and is retried, so the hold does not outlive a refusal"
+
+  # --- ReconcileSubmittedOrders
+  - id: reconcile-submitted-orders-publish-network-order-acknowledged
+    technology: event.publish
+    operation:
+      asset: network-fulfillment/asyncapi
+      id: consumeNetworkFulfillmentEvents
+      effect: write
+      event: { channel: warehouse.network-fulfillment.events, type: com.warehouse.wes.network-fulfillment.networkorder.NetworkOrderAcknowledged.v2 }
+    business:
+      capability: network-demand.acknowledgement
+      process: acknowledgement-reconciliation
+      useCase: ReconcileSubmittedOrders
+      triggers:
+        - { kind: schedule, ref: runReconcile, actor: system }
+      purpose: "Announce that the network confirmed the acknowledgement, before the held order is released."
+      criticality: best-effort
+      onFailure: outbox-retry
+  - id: reconcile-submitted-orders-publish-network-order-acknowledged-analytics
+    technology: event.publish
+    operation:
+      asset: network-fulfillment/asyncapi
+      id: consumeNetworkFulfillmentAnalytics
+      effect: write
+      event: { channel: warehouse.network-fulfillment.analytics, type: com.warehouse.wes.network-fulfillment.networkorder.NetworkOrderAcknowledged.v2 }
+    business:
+      capability: network-demand.acknowledgement
+      process: acknowledgement-reconciliation
+      useCase: ReconcileSubmittedOrders
+      triggers:
+        - { kind: schedule, ref: runReconcile, actor: system }
+      purpose: "Analytics copy of the settled acknowledgement for the acknowledgement report."
+      criticality: best-effort
+      onFailure: outbox-retry
+  - id: reconcile-submitted-orders-publish-network-order-rejected
+    technology: event.publish
+    operation:
+      asset: network-fulfillment/asyncapi
+      id: consumeNetworkFulfillmentEvents
+      effect: write
+      event: { channel: warehouse.network-fulfillment.events, type: com.warehouse.wes.network-fulfillment.networkorder.NetworkOrderRejected }
+    business:
+      capability: network-demand.acknowledgement
+      process: acknowledgement-reconciliation
+      useCase: ReconcileSubmittedOrders
+      triggers:
+        - { kind: schedule, ref: runReconcile, actor: system }
+      purpose: "Announce that the network refused the submitted acknowledgement (SUBMISSION_FAILED)."
+      criticality: best-effort
+      onFailure: outbox-retry
+  - id: reconcile-submitted-orders-publish-network-order-rejected-analytics
+    technology: event.publish
+    operation:
+      asset: network-fulfillment/asyncapi
+      id: consumeNetworkFulfillmentAnalytics
+      effect: write
+      event: { channel: warehouse.network-fulfillment.analytics, type: com.warehouse.wes.network-fulfillment.networkorder.NetworkOrderRejected }
+    business:
+      capability: network-demand.acknowledgement
+      process: acknowledgement-reconciliation
+      useCase: ReconcileSubmittedOrders
+      triggers:
+        - { kind: schedule, ref: runReconcile, actor: system }
+      purpose: "Analytics copy of the refusal after submission."
+      criticality: best-effort
+      onFailure: outbox-retry
+  - id: reconcile-submitted-orders-call-get-transaction
+    technology: rest
+    operation:
+      asset: vendor-connectivity/openapi
+      id: getTransaction
+      effect: read
+      rest: { method: GET, path: "/vendor/transactions/{transactionId}" }
+    business:
+      capability: network-demand.acknowledgement
+      process: acknowledgement-reconciliation
+      useCase: ReconcileSubmittedOrders
+      triggers:
+        - { kind: schedule, ref: runReconcile, actor: system }
+      purpose: "Ask whether the network settled the acknowledgement (PROCESSING, SUCCESS or FAILURE)."
+      criticality: blocking
+      onFailure: "the order stays SUBMITTED and the next pass asks again"
+  - id: reconcile-submitted-orders-call-submit-acknowledgement
+    technology: rest
+    operation:
+      asset: vendor-connectivity/openapi
+      id: submitAcknowledgement
+      effect: write
+      rest: { method: POST, path: /vendor/acknowledgements }
+    business:
+      capability: network-demand.acknowledgement
+      process: acknowledgement-reconciliation
+      useCase: ReconcileSubmittedOrders
+      triggers:
+        - { kind: schedule, ref: runReconcile, actor: system }
+      purpose: "Resend the accepted answer for a SUBMITTED order whose acknowledgement was never sent."
+      criticality: blocking
+      onFailure: "the order stays SUBMITTED and the next pass resends"
+  - id: reconcile-submitted-orders-call-get-purchase-order
+    technology: rest
+    operation:
+      asset: vendor-connectivity/openapi
+      id: getPurchaseOrder
+      effect: read
+      rest: { method: GET, path: "/vendor/purchase-orders/{poNumber}" }
+    business:
+      capability: network-demand.acknowledgement
+      process: acknowledgement-reconciliation
+      useCase: ReconcileSubmittedOrders
+      triggers:
+        - { kind: schedule, ref: runReconcile, actor: system }
+      purpose: "On a 409 already-acknowledged answer to the resend, read the purchase order to follow the transaction the network holds."
+      criticality: degradable
+      onFailure: "the transaction id of an already-acknowledged order is not recovered this pass"
+  - id: reconcile-submitted-orders-call-release-held-order
+    technology: rest
+    operation:
+      asset: order-management/openapi
+      id: releaseHeldOrder
+      effect: write
+      rest: { method: POST, path: "/orders/{id}/releases" }
+    business:
+      capability: network-demand.acknowledgement
+      process: acknowledgement-reconciliation
+      useCase: ReconcileSubmittedOrders
+      triggers:
+        - { kind: schedule, ref: runReconcile, actor: system }
+      purpose: "Release the held order to the floor once the network confirmed the acknowledgement."
+      criticality: blocking
+      onFailure: "the order is ACKNOWLEDGED but its held order is not released and the pass moves on"
+  - id: reconcile-submitted-orders-call-cancel-order
+    technology: rest
+    operation:
+      asset: order-management/openapi
+      id: cancelOrder
+      effect: write
+      rest: { method: DELETE, path: "/orders/{id}" }
+    business:
+      capability: network-demand.acknowledgement
+      process: acknowledgement-reconciliation
+      useCase: ReconcileSubmittedOrders
+      triggers:
+        - { kind: schedule, ref: runReconcile, actor: system }
+      purpose: "Cancel the held order of an acknowledgement the network refused."
+      criticality: blocking
+      onFailure: "the rejection is not recorded and is retried on the next pass"
+
+  # --- RejectOverdueOrders
+  - id: reject-overdue-orders-publish-network-order-rejected
+    technology: event.publish
+    operation:
+      asset: network-fulfillment/asyncapi
+      id: consumeNetworkFulfillmentEvents
+      effect: write
+      event: { channel: warehouse.network-fulfillment.events, type: com.warehouse.wes.network-fulfillment.networkorder.NetworkOrderRejected }
+    business:
+      capability: network-demand.acknowledgement
+      process: overdue-order-rejection
+      useCase: RejectOverdueOrders
+      triggers:
+        - { kind: schedule, ref: runRejectOverdue, actor: system }
+      purpose: "Announce that an unanswered order was rejected because its acknowledgement window closed."
+      criticality: best-effort
+      onFailure: outbox-retry
+  - id: reject-overdue-orders-publish-network-order-rejected-analytics
+    technology: event.publish
+    operation:
+      asset: network-fulfillment/asyncapi
+      id: consumeNetworkFulfillmentAnalytics
+      effect: write
+      event: { channel: warehouse.network-fulfillment.analytics, type: com.warehouse.wes.network-fulfillment.networkorder.NetworkOrderRejected }
+    business:
+      capability: network-demand.acknowledgement
+      process: overdue-order-rejection
+      useCase: RejectOverdueOrders
+      triggers:
+        - { kind: schedule, ref: runRejectOverdue, actor: system }
+      purpose: "Analytics copy of the overdue rejection (ACKNOWLEDGEMENT_DEADLINE_MISSED)."
+      criticality: best-effort
+      onFailure: outbox-retry
+  - id: reject-overdue-orders-call-cancel-order
+    technology: rest
+    operation:
+      asset: order-management/openapi
+      id: cancelOrder
+      effect: write
+      rest: { method: DELETE, path: "/orders/{id}" }
+    business:
+      capability: network-demand.acknowledgement
+      process: overdue-order-rejection
+      useCase: RejectOverdueOrders
+      triggers:
+        - { kind: schedule, ref: runRejectOverdue, actor: system }
+      purpose: "Cancel the held order of an order whose acknowledgement window closed, so its stock is not held for refused demand."
+      criticality: blocking
+      onFailure: "the overdue rejection is not recorded and is retried on the next sweep"
+
+  # --- SweepAcknowledgementDeadlines
+  - id: sweep-acknowledgement-deadlines-publish-acknowledgement-deadline-at-risk
+    technology: event.publish
+    operation:
+      asset: network-fulfillment/asyncapi
+      id: consumeNetworkFulfillmentEvents
+      effect: write
+      event: { channel: warehouse.network-fulfillment.events, type: com.warehouse.wes.network-fulfillment.networkorder.AcknowledgementDeadlineAtRisk }
+    business:
+      capability: network-demand.acknowledgement
+      process: acknowledgement-deadline-monitoring
+      useCase: SweepAcknowledgementDeadlines
+      triggers:
+        - { kind: schedule, ref: runSweep, actor: system }
+      purpose: "Report that an unanswered order has passed its acknowledgement deadline."
+      criticality: best-effort
+      onFailure: outbox-retry
+  - id: sweep-acknowledgement-deadlines-publish-acknowledgement-deadline-at-risk-analytics
+    technology: event.publish
+    operation:
+      asset: network-fulfillment/asyncapi
+      id: consumeNetworkFulfillmentAnalytics
+      effect: write
+      event: { channel: warehouse.network-fulfillment.analytics, type: com.warehouse.wes.network-fulfillment.networkorder.AcknowledgementDeadlineAtRisk }
+    business:
+      capability: network-demand.acknowledgement
+      process: acknowledgement-deadline-monitoring
+      useCase: SweepAcknowledgementDeadlines
+      triggers:
+        - { kind: schedule, ref: runSweep, actor: system }
+      purpose: "Analytics copy of the at-risk deadline report (ignored by the projector today)."
+      criticality: best-effort
+      onFailure: outbox-retry
+
+  # --- SweepOrphanedHolds
+  - id: sweep-orphaned-holds-publish-orphaned-hold-cancelled
+    technology: event.publish
+    operation:
+      asset: network-fulfillment/asyncapi
+      id: consumeNetworkFulfillmentEvents
+      effect: write
+      event: { channel: warehouse.network-fulfillment.events, type: com.warehouse.wes.network-fulfillment.networkorder.OrphanedHoldCancelled }
+    business:
+      capability: network-demand.acknowledgement
+      process: orphaned-hold-cleanup
+      useCase: SweepOrphanedHolds
+      triggers:
+        - { kind: schedule, ref: runSweepOrphanedHolds, actor: system }
+      purpose: "Announce that an order-management hold nobody decided was cancelled."
+      criticality: best-effort
+      onFailure: outbox-retry
+  - id: sweep-orphaned-holds-publish-orphaned-hold-cancelled-analytics
+    technology: event.publish
+    operation:
+      asset: network-fulfillment/asyncapi
+      id: consumeNetworkFulfillmentAnalytics
+      effect: write
+      event: { channel: warehouse.network-fulfillment.analytics, type: com.warehouse.wes.network-fulfillment.networkorder.OrphanedHoldCancelled }
+    business:
+      capability: network-demand.acknowledgement
+      process: orphaned-hold-cleanup
+      useCase: SweepOrphanedHolds
+      triggers:
+        - { kind: schedule, ref: runSweepOrphanedHolds, actor: system }
+      purpose: "Analytics copy of the orphaned-hold cancellation (ignored by the projector today)."
+      criticality: best-effort
+      onFailure: outbox-retry
+  - id: sweep-orphaned-holds-call-cancel-order
+    technology: rest
+    operation:
+      asset: order-management/openapi
+      id: cancelOrder
+      effect: write
+      rest: { method: DELETE, path: "/orders/{id}" }
+    business:
+      capability: network-demand.acknowledgement
+      process: orphaned-hold-cleanup
+      useCase: SweepOrphanedHolds
+      triggers:
+        - { kind: schedule, ref: runSweepOrphanedHolds, actor: system }
+      purpose: "Cancel an order-management hold that no decision settled."
+      criticality: blocking
+      onFailure: "the hold stays open and the sweep tries it again on the next tick"
+
+  # --- ConfirmNetworkOrderShipment
+  - id: confirm-network-order-shipment-publish-network-order-shipment-confirmed
+    technology: event.publish
+    operation:
+      asset: network-fulfillment/asyncapi
+      id: consumeNetworkFulfillmentEvents
+      effect: write
+      event: { channel: warehouse.network-fulfillment.events, type: com.warehouse.wes.network-fulfillment.networkorder.NetworkOrderShipmentConfirmed }
+    business:
+      capability: network-demand.shipment-confirmation
+      process: shipment-confirmation
+      useCase: ConfirmNetworkOrderShipment
+      triggers:
+        - { kind: api, via: rest, ref: confirmNetworkOrderShipment, actor: "human:operator" }
+        - { kind: event, ref: com.warehouse.wms.outbound-shipping.outboundload.ShipmentConfirmed, actor: system }
+        - { kind: schedule, ref: runConfirmPending, actor: system }
+      purpose: "Announce that the network order shipped and its shipment confirmation was recorded."
+      criticality: best-effort
+      onFailure: outbox-retry
+  - id: confirm-network-order-shipment-publish-network-order-shipment-confirmed-analytics
+    technology: event.publish
+    operation:
+      asset: network-fulfillment/asyncapi
+      id: consumeNetworkFulfillmentAnalytics
+      effect: write
+      event: { channel: warehouse.network-fulfillment.analytics, type: com.warehouse.wes.network-fulfillment.networkorder.NetworkOrderShipmentConfirmed }
+    business:
+      capability: network-demand.shipment-confirmation
+      process: shipment-confirmation
+      useCase: ConfirmNetworkOrderShipment
+      triggers:
+        - { kind: api, via: rest, ref: confirmNetworkOrderShipment, actor: "human:operator" }
+        - { kind: event, ref: com.warehouse.wms.outbound-shipping.outboundload.ShipmentConfirmed, actor: system }
+        - { kind: schedule, ref: runConfirmPending, actor: system }
+      purpose: "Analytics copy of the shipment confirmation (ignored by the projector today)."
+      criticality: best-effort
+      onFailure: outbox-retry
+  - id: confirm-network-order-shipment-call-request-label
+    technology: rest
+    operation:
+      asset: vendor-connectivity/openapi
+      id: requestLabel
+      effect: write
+      rest: { method: POST, path: /vendor/shipping-labels }
+    business:
+      capability: network-demand.shipment-confirmation
+      process: shipment-confirmation
+      useCase: ConfirmNetworkOrderShipment
+      triggers:
+        - { kind: api, via: rest, ref: confirmNetworkOrderShipment, actor: "human:operator" }
+        - { kind: event, ref: com.warehouse.wms.outbound-shipping.outboundload.ShipmentConfirmed, actor: system }
+        - { kind: schedule, ref: runConfirmPending, actor: system }
+      purpose: "Request the shipping label(s) of the acknowledged order before the shipment is confirmed."
+      criticality: blocking
+      onFailure: "the order is not confirmed; the caller retries (operator, event redelivery or the pending-shipment pass)"
+  - id: confirm-network-order-shipment-call-submit-shipment-confirmation
+    technology: rest
+    operation:
+      asset: vendor-connectivity/openapi
+      id: submitShipmentConfirmation
+      effect: write
+      rest: { method: POST, path: /vendor/shipment-confirmations }
+    business:
+      capability: network-demand.shipment-confirmation
+      process: shipment-confirmation
+      useCase: ConfirmNetworkOrderShipment
+      triggers:
+        - { kind: api, via: rest, ref: confirmNetworkOrderShipment, actor: "human:operator" }
+        - { kind: event, ref: com.warehouse.wms.outbound-shipping.outboundload.ShipmentConfirmed, actor: system }
+        - { kind: schedule, ref: runConfirmPending, actor: system }
+      purpose: "Tell the network the order shipped, with the labelled tracking numbers."
+      criticality: blocking
+      onFailure: "the order is already CONFIRMED locally; the network is not told and the failure is logged at ERROR"
+  - id: confirm-network-order-shipment-call-get-transaction
+    technology: rest
+    operation:
+      asset: vendor-connectivity/openapi
+      id: getTransaction
+      effect: read
+      rest: { method: GET, path: "/vendor/transactions/{transactionId}" }
+    business:
+      capability: network-demand.shipment-confirmation
+      process: shipment-confirmation
+      useCase: ConfirmNetworkOrderShipment
+      triggers:
+        - { kind: api, via: rest, ref: confirmNetworkOrderShipment, actor: "human:operator" }
+        - { kind: event, ref: com.warehouse.wms.outbound-shipping.outboundload.ShipmentConfirmed, actor: system }
+        - { kind: schedule, ref: runConfirmPending, actor: system }
+      purpose: "Read the outcome of the shipment confirmation transaction (best effort)."
+      criticality: degradable
+      onFailure: "the outcome of the confirmation is stored on a later call; nothing is blocked"
+
+  # --- RecomputeCapabilityOffers
+  - id: recompute-capability-offers-call-get-usable-inventory
+    technology: rest
+    operation:
+      asset: inventory-storage/openapi
+      id: getUsableInventory
+      effect: read
+      rest: { method: GET, path: "/inventory/{sku}/usable" }
+    business:
+      capability: availability.capability-offer
+      process: advertised-availability
+      useCase: RecomputeCapabilityOffers
+      triggers:
+        - { kind: schedule, ref: runRecompute, actor: system }
+      purpose: "Read the usable physical quantity of a SKU, the stock side of the advertised availability."
+      criticality: degradable
+      onFailure: "that SKU keeps its previous capability offer until the next recompute"
+
+  # --- FeedInventory
+  - id: feed-inventory-call-submit-inventory
+    technology: rest
+    operation:
+      asset: vendor-connectivity/openapi
+      id: submitInventory
+      effect: write
+      rest: { method: POST, path: /vendor/inventory }
+    business:
+      capability: availability.inventory-feed
+      process: advertised-availability
+      useCase: FeedInventory
+      triggers:
+        - { kind: schedule, ref: runFeedInventory, actor: system }
+      purpose: "Send the site's advertised availability to the network as inventory feed(s)."
+      criticality: degradable
+      onFailure: "the feed is not sent this pass and the next pass retries it"
+  - id: feed-inventory-call-get-transaction
+    technology: rest
+    operation:
+      asset: vendor-connectivity/openapi
+      id: getTransaction
+      effect: read
+      rest: { method: GET, path: "/vendor/transactions/{transactionId}" }
+    business:
+      capability: availability.inventory-feed
+      process: advertised-availability
+      useCase: FeedInventory
+      triggers:
+        - { kind: schedule, ref: runFeedInventory, actor: system }
+      purpose: "Read the outcome of the last inventory feed transaction before sending the next one."
+      criticality: degradable
+      onFailure: "the feed outcome is read on a later pass"
+
+  # --- DeclareNodeProfiles
+  - id: declare-node-profiles-call-declare-node-profile
+    technology: rest
+    operation:
+      asset: vendor-connectivity/openapi
+      id: declareNodeProfile
+      effect: write
+      rest: { method: PUT, path: "/vendor/nodes/{nodeId}/profile" }
+    business:
+      capability: availability.node-profile
+      process: node-profile-declaration
+      useCase: DeclareNodeProfiles
+      triggers:
+        - { kind: schedule, ref: runDeclareProfiles, actor: system }
+      purpose: "Declare the site's cutoffs, handling time and throughput to the network as the node profile."
+      criticality: degradable
+      onFailure: "the profile is not declared this pass and the next pass retries"
+  - id: declare-node-profiles-call-get-transaction
+    technology: rest
+    operation:
+      asset: vendor-connectivity/openapi
+      id: getTransaction
+      effect: read
+      rest: { method: GET, path: "/vendor/transactions/{transactionId}" }
+    business:
+      capability: availability.node-profile
+      process: node-profile-declaration
+      useCase: DeclareNodeProfiles
+      triggers:
+        - { kind: schedule, ref: runDeclareProfiles, actor: system }
+      purpose: "Read the outcome of the node profile declaration transaction."
+      criticality: degradable
+      onFailure: "the outcome of the declaration is read on the next tick"
+  - id: declare-node-profiles-call-get-node
+    technology: rest
+    operation:
+      asset: vendor-connectivity/openapi
+      id: getNode
+      effect: read
+      rest: { method: GET, path: "/vendor/nodes/{nodeId}" }
+    business:
+      capability: availability.node-profile
+      process: node-profile-declaration
+      useCase: DeclareNodeProfiles
+      triggers:
+        - { kind: schedule, ref: runDeclareProfiles, actor: system }
+      purpose: "Re-read the node's current profile revision after the network refused a stale one."
+      criticality: degradable
+      onFailure: "a stale profile revision is not recovered this pass and the next pass retries"
+
+  # --- IntakeInboundShipments
+  - id: intake-inbound-shipments-call-poll-inbound-shipments
+    technology: rest
+    operation:
+      asset: vendor-connectivity/openapi
+      id: pollInboundShipments
+      effect: read
+      rest: { method: GET, path: /vendor/inbound-shipments }
+    business:
+      capability: inbound.seller-shipments
+      process: inbound-shipment-intake
+      useCase: IntakeInboundShipments
+      triggers:
+        - { kind: schedule, ref: inboundLoop.run, actor: system }
+      purpose: "Poll the seller shipments announced to the site's node since the stored cursor (paged)."
+      criticality: degradable
+      onFailure: "no new seller shipment is read this tick and the cursor does not move"
+  - id: intake-inbound-shipments-call-resolve-gtin
+    technology: rest
+    operation:
+      asset: product-master/openapi
+      id: resolveGtin
+      effect: read
+      rest: { method: GET, path: "/gtins/{gtin}" }
+    business:
+      capability: inbound.seller-shipments
+      process: inbound-shipment-intake
+      useCase: IntakeInboundShipments
+      triggers:
+        - { kind: schedule, ref: inboundLoop.run, actor: system }
+      purpose: "Resolve a carton item's GTIN to our SKU when building the ASN."
+      criticality: degradable
+      onFailure: "the shipment stays PENDING and is retried with backoff"
+  - id: intake-inbound-shipments-call-register-asn
+    technology: rest
+    operation:
+      asset: inbound-receiving/openapi
+      id: registerAsn
+      effect: write
+      rest: { method: POST, path: /asns }
+    business:
+      capability: inbound.seller-shipments
+      process: inbound-shipment-intake
+      useCase: IntakeInboundShipments
+      triggers:
+        - { kind: schedule, ref: inboundLoop.run, actor: system }
+      purpose: "Register the seller shipment as an ASN in inbound-receiving."
+      criticality: degradable
+      onFailure: "the shipment stays PENDING and is retried with backoff; a terminal refusal rejects it"
+
+  # --- ReturnInboundReceipts
+  - id: return-inbound-receipts-call-submit-inbound-receipt
+    technology: rest
+    operation:
+      asset: vendor-connectivity/openapi
+      id: submitInboundReceipt
+      effect: write
+      rest: { method: POST, path: /vendor/inbound-receipts }
+    business:
+      capability: inbound.seller-shipments
+      process: inbound-receipt-return
+      useCase: ReturnInboundReceipts
+      triggers:
+        - { kind: schedule, ref: inboundLoop.run, actor: system }
+      purpose: "Report the closed receipt of a seller shipment back to the network."
+      criticality: degradable
+      onFailure: "the receipt stays queued and is retried with backoff; a terminal refusal rejects it"
+
+subscriptions:
+
+  - id: consume-process-path-management-process-path-events
+    operation:
+      asset: process-path-management/asyncapi
+      id: publishProcessPathEvents
+      consumerOperation: consumeProcessPathEvents
+      event:
+        channel: warehouse.process-path-management.events
+        types:
+          - com.warehouse.wes.process-path-management.processpath.ProcessPathCreated
+          - com.warehouse.wes.process-path-management.processpath.ProcessPathUpdated
+          - com.warehouse.wes.process-path-management.processpath.ProcessPathDeactivated
+          - com.warehouse.wes.process-path-management.cptschedule.CPTScheduleChanged
+    business:
+      capability: availability.capability-offer
+      process: advertised-availability
+      projection: ProcessPathCapability
+      purpose: Keep the local process-path and CPT-schedule cache current, so the next feasible cutoff and the node profile come from the site's own schedule.
+
+  - id: consume-wes-work-planning-work-planning-events
+    operation:
+      asset: wes-work-planning/asyncapi
+      id: consumeWorkPlanningEvents
+      consumerOperation: consumeWorkPlanningEvents
+      event:
+        channel: warehouse.work-planning.events
+        types:
+          - com.warehouse.wes.work-planning.workpool.PathCapacityChanged
+    business:
+      capability: availability.capability-offer
+      process: advertised-availability
+      projection: PathCapacity
+      purpose: Keep the remaining admission capacity of each process path current, the throughput side of the advertised availability.
+
+  - id: consume-inbound-receiving-inbound-receipt-events
+    operation:
+      asset: inbound-receiving/asyncapi
+      id: receiveInboundReceivingEvents
+      consumerOperation: consumeInboundReceiptEvents
+      event:
+        channel: warehouse.inbound-receiving.events
+        types:
+          - com.warehouse.wms.inbound-receiving.receipt.ReceiptCartonReceived
+          - com.warehouse.wms.inbound-receiving.receipt.CartonDiscrepancyRaised
+          - com.warehouse.wms.inbound-receiving.receipt.ReceiptClosed
+    business:
+      capability: inbound.seller-shipments
+      process: inbound-receipt-return
+      projection: ReceiptProjection
+      purpose: Project the receipt of the seller shipments this service registered as ASNs, so the closed receipt can be reported back to the network.
+
+  - id: consume-outbound-shipping-outbound-shipping-events
+    operation:
+      asset: outbound-shipping/asyncapi
+      id: receiveOutboundShippingEvents
+      consumerOperation: consumeOutboundShippingEvents
+      event:
+        channel: warehouse.outbound-shipping.events
+        types:
+          - com.warehouse.wms.outbound-shipping.outboundload.ShipmentConfirmed
+    business:
+      capability: network-demand.shipment-confirmation
+      process: shipment-confirmation
+      useCases: [ConfirmNetworkOrderShipment, DeferShipmentConfirmation]
+      purpose: Confirm the network orders of a shipped load to the network, or note the shipment on an order still SUBMITTED until it is acknowledged.
