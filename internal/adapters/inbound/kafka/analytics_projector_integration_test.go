@@ -100,7 +100,7 @@ func TestAnalyticsProjector_AcknowledgedV1ReplayAndV2Settle_KafkaAndPostgres(t *
 	if err != nil {
 		t.Fatalf("Encode: %v", err)
 	}
-	writer := &kafkago.Writer{Addr: kafkago.TCP(brokers...), Topic: topic, Balancer: &kafkago.Hash{}}
+	writer := &kafkago.Writer{RequiredAcks: kafkago.RequireOne, Addr: kafkago.TCP(brokers...), Topic: topic, Balancer: &kafkago.Hash{}}
 	t.Cleanup(func() { _ = writer.Close() })
 	msgs := []kafkago.Message{{Key: []byte("po-1"), Value: historicV1}}
 	for _, e := range encoded {
