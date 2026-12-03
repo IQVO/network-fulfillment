@@ -171,7 +171,7 @@ func TestAnalyticsConsumer_PoisonMessage_GoesToDeadLetterTopicWithoutBlockingPar
 	defer func() { _ = dlqReader.Close() }()
 
 	at := time.Now().UTC().Truncate(time.Second)
-	writer := &kafkago.Writer{Addr: kafkago.TCP(brokers...), Topic: topic}
+	writer := &kafkago.Writer{RequiredAcks: kafkago.RequireOne, Addr: kafkago.TCP(brokers...), Topic: topic}
 	defer func() { _ = writer.Close() }()
 	if err := writer.WriteMessages(ctx, kafkago.Message{
 		Key:   []byte(poisonEventID),
@@ -351,7 +351,7 @@ func TestAnalyticsConsumer_LegacyFlatMessage_DeadLetteredWithoutBlockingPartitio
 
 	legacy := []byte(`{"event_id":"evt-legacy","event_type":"NetworkOrderReceived","occurred_at":"2026-09-11T08:00:00Z","source":"network-fulfillment","schema_version":1,"data":{}}`)
 	goodID := fmt.Sprintf("evt-legacy-good-%d", time.Now().UnixNano())
-	writer := &kafkago.Writer{Addr: kafkago.TCP(brokers...), Topic: topic}
+	writer := &kafkago.Writer{RequiredAcks: kafkago.RequireOne, Addr: kafkago.TCP(brokers...), Topic: topic}
 	defer func() { _ = writer.Close() }()
 	if err := writer.WriteMessages(ctx,
 		kafkago.Message{Key: []byte("po-1"), Value: legacy},

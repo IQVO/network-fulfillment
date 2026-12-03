@@ -72,7 +72,7 @@ func TestAnalyticsConsumer_CrashBetweenClaimAndApply_RedeliveryAppliesExactlyOnc
 
 	eventID := fmt.Sprintf("evt-atomic-%d", time.Now().UnixNano())
 	at := time.Date(2026, 10, 7, 8, 0, 0, 0, time.UTC)
-	writer := &kafkago.Writer{Addr: kafkago.TCP(brokers...), Topic: topic}
+	writer := &kafkago.Writer{RequiredAcks: kafkago.RequireOne, Addr: kafkago.TCP(brokers...), Topic: topic}
 	t.Cleanup(func() { _ = writer.Close() })
 	if err := writer.WriteMessages(ctx, kafkago.Message{
 		Key:   []byte(eventID),
