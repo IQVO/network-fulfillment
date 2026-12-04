@@ -1,0 +1,342 @@
+[
+  {
+    "annotations": {
+      "idempotentHint": false,
+      "readOnlyHint": true
+    },
+    "description": "Return the network-fulfillment 'Network Order Acknowledgement \u0026 Translation' report for a time window, bucketed by day: orders received, orders acknowledged, orders rejected (split by untranslatable-SKU catalogue gap vs. genuine domain refusal vs. a submission the network itself refused), acknowledgement deadlines missed, and the average acknowledgement latency in seconds. Reads via the netfulfil-reports REST service, never the analytical database directly.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "from": {
+          "description": "start of the window, inclusive, RFC3339 (required)",
+          "type": "string"
+        },
+        "granularity": {
+          "description": "optional time bucket granularity; only 'day' is supported, and day is used when omitted",
+          "type": "string"
+        },
+        "to": {
+          "description": "end of the window, exclusive, RFC3339 (required)",
+          "type": "string"
+        }
+      },
+      "required": [
+        "from",
+        "to"
+      ],
+      "type": "object"
+    },
+    "name": "get_acknowledgement_report",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "rows": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "acknowledgementDeadlinesMissed": {
+                "type": "integer"
+              },
+              "avgAcknowledgementLatencySeconds": {
+                "type": "number"
+              },
+              "dayBucket": {
+                "type": "string"
+              },
+              "ordersAcknowledged": {
+                "type": "integer"
+              },
+              "ordersReceived": {
+                "type": "integer"
+              },
+              "ordersRejectedDomain": {
+                "type": "integer"
+              },
+              "ordersRejectedSubmissionFailed": {
+                "type": "integer"
+              },
+              "ordersRejectedUntranslatableSku": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "dayBucket",
+              "ordersReceived",
+              "ordersAcknowledged",
+              "ordersRejectedUntranslatableSku",
+              "ordersRejectedDomain",
+              "acknowledgementDeadlinesMissed",
+              "ordersRejectedSubmissionFailed",
+              "avgAcknowledgementLatencySeconds"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        }
+      },
+      "required": [
+        "rows"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "annotations": {
+      "idempotentHint": false,
+      "readOnlyHint": true
+    },
+    "description": "Get one network order by its network reference (the external network's own purchase-order number, e.g. po-4711). Returns both vocabularies for each line — the network's product id and the SKU this platform resolved it to — plus the current state, the acknowledgement deadline, and whether that deadline has already passed unanswered. Never carries customer PII: ship-to name/address/phone are out of scope for this context.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "networkRef": {
+          "description": "the network's own reference for the demand, e.g. po-4711",
+          "type": "string"
+        }
+      },
+      "required": [
+        "networkRef"
+      ],
+      "type": "object"
+    },
+    "name": "get_network_order",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "acknowledgeBy": {
+          "type": "string"
+        },
+        "acknowledgementOverdue": {
+          "type": "boolean"
+        },
+        "lines": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "networkLineRef": {
+                "type": "string"
+              },
+              "networkProductId": {
+                "type": "string"
+              },
+              "quantity": {
+                "type": "integer"
+              },
+              "sku": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "networkLineRef",
+              "networkProductId",
+              "sku",
+              "quantity"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "localOrderId": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "networkRef": {
+          "type": "string"
+        },
+        "receivedAt": {
+          "type": "string"
+        },
+        "requiredShipBy": {
+          "type": "string"
+        },
+        "siteId": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "networkRef",
+        "siteId",
+        "state",
+        "requiredShipBy",
+        "acknowledgeBy",
+        "receivedAt",
+        "acknowledgementOverdue",
+        "lines"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "annotations": {
+      "idempotentHint": false,
+      "readOnlyHint": true
+    },
+    "description": "List every currently-advertised CapabilityOffer (ADR 0001 §8): the throughput-constrained advertised quantity this context would tell the network it can ship, per SKU and site, and whether that figure is limited by physical stock (PHYSICAL) or by the process path's remaining admission capacity before its next cutoff (THROUGHPUT_CONSTRAINED).",
+    "inputSchema": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "name": "list_capability_offers",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "capabilityOffers": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "advertisedQuantity": {
+                "type": "integer"
+              },
+              "basis": {
+                "type": "string"
+              },
+              "computedAt": {
+                "type": "string"
+              },
+              "siteId": {
+                "type": "string"
+              },
+              "sku": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "sku",
+              "siteId",
+              "advertisedQuantity",
+              "basis",
+              "computedAt"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        }
+      },
+      "required": [
+        "capabilityOffers"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "annotations": {
+      "idempotentHint": false,
+      "readOnlyHint": true
+    },
+    "description": "List network orders, optionally filtered by state (NEW, SUBMITTED, ACKNOWLEDGED, REJECTED, or CONFIRMED). Omit state to list every order. NEW is the unanswered working set the acknowledgement sweep acts on; SUBMITTED is an acknowledgement told to the network but not yet reconciled against its transaction status; use this to see how much demand is currently awaiting an answer, or to audit what has already been acknowledged, rejected, or confirmed shipped.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "state": {
+          "description": "optional state filter: NEW, SUBMITTED, ACKNOWLEDGED, REJECTED, or CONFIRMED; omit to list every order",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "name": "list_network_orders",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "networkOrders": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "acknowledgeBy": {
+                "type": "string"
+              },
+              "acknowledgementOverdue": {
+                "type": "boolean"
+              },
+              "lines": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "networkLineRef": {
+                      "type": "string"
+                    },
+                    "networkProductId": {
+                      "type": "string"
+                    },
+                    "quantity": {
+                      "type": "integer"
+                    },
+                    "sku": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "networkLineRef",
+                    "networkProductId",
+                    "sku",
+                    "quantity"
+                  ],
+                  "type": "object"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
+              "localOrderId": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "networkRef": {
+                "type": "string"
+              },
+              "receivedAt": {
+                "type": "string"
+              },
+              "requiredShipBy": {
+                "type": "string"
+              },
+              "siteId": {
+                "type": "string"
+              },
+              "state": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "networkRef",
+              "siteId",
+              "state",
+              "requiredShipBy",
+              "acknowledgeBy",
+              "receivedAt",
+              "acknowledgementOverdue",
+              "lines"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        }
+      },
+      "required": [
+        "networkOrders"
+      ],
+      "type": "object"
+    }
+  }
+]
