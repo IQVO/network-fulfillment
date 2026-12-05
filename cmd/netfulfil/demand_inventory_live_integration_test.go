@@ -174,7 +174,9 @@ func expectFeed(t *testing.T, ctx context.Context, rig *liveRig, f fakeInventory
 		t.Fatalf("feed lines = %+v, want %+v", f.Lines, lines)
 	}
 	expectEqual(t, "transaction", f.Status, status)
-	expectEqual(t, "ledger row", rig.text(t, ctx, `SELECT status FROM network_submissions WHERE kind = 'INVENTORY' AND subject = $1`, feedSubject(asOf)), status)
+	expectSettled(t, ctx, "ledger row", status, func() string {
+		return rig.text(t, ctx, `SELECT status FROM network_submissions WHERE kind = 'INVENTORY' AND subject = $1`, feedSubject(asOf))
+	})
 }
 
 func expectStock(t *testing.T, rig *liveRig, listing string, want int) {
@@ -210,6 +212,7 @@ func publishInventoryCaches(t *testing.T, ctx context.Context, rig *liveRig) {
 // again, not by later passes and not after a restart, until an hour has passed
 // since the one the network holds; a figure that changed is sent at once.
 func TestLiveInventory_FedWithTheProfileAfterTheOffersExistAndNotResentWhileUnchanged(t *testing.T) {
+	parallelRig(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 285*time.Second)
 	defer cancel()
 	rig := startLiveRig(t, ctx)
@@ -282,6 +285,7 @@ func TestLiveInventory_FedWithTheProfileAfterTheOffersExistAndNotResentWhileUnch
 // is mapped to its node by the first poll of the run, so the first pass of the feed
 // may find no node yet and wait for the next.
 func TestLiveInventory_AListingTheNetworkRefusesIsLeftOutOfTheNextFeeds(t *testing.T) {
+	parallelRig(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 285*time.Second)
 	defer cancel()
 	rig := startLiveRig(t, ctx)

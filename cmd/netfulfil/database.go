@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"os"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -26,7 +25,7 @@ import (
 //
 // The returned pool is never nil: it backs the UnitOfWork, the outbox and
 // the capability-offer repository.
-func wireOrders(ctx context.Context, logger *slog.Logger, databaseURL string) (ports.NetworkOrderRepo, *pgxpool.Pool, func(), error) {
+func wireOrders(get envFunc, ctx context.Context, logger *slog.Logger, databaseURL string) (ports.NetworkOrderRepo, *pgxpool.Pool, func(), error) {
 	// Retried, because in this fleet EVERY injected pod's first outbound
 	// TCP dial is reset ~10s after the app starts (Istio native sidecars;
 	// `holdApplicationUntilProxyStarts` is a no-op for them). A single
@@ -38,9 +37,9 @@ func wireOrders(ctx context.Context, logger *slog.Logger, databaseURL string) (p
 	// The retry is NOT a weakening of the fail-closed rule. After the
 	// budget is exhausted this still refuses to boot; it just stops
 	// treating a sidecar warm-up as a permanent failure.
-	migrationsDatabaseURL := migrationsURL(databaseURL)
+	migrationsDatabaseURL := migrationsURL(get, databaseURL)
 	if err := retry(ctx, logger, "run migrations", func() error {
-		return postgres.RunMigrations(migrationsDatabaseURL, migrationsPath())
+		return postgres.RunMigrations(migrationsDatabaseURL, migrationsPath(get))
 	}); err != nil {
 		return nil, nil, nil, err
 	}
@@ -82,8 +81,8 @@ func wireOrders(ctx context.Context, logger *slog.Logger, databaseURL string) (p
 // dev, CI integration tests, a cluster whose Terraform predates this
 // fix) — byte-identical to wireOrders' behavior before this change in
 // that case.
-func migrationsURL(databaseURL string) string {
-	if v := os.Getenv("MIGRATIONS_DATABASE_URL"); v != "" {
+func migrationsURL(get envFunc, databaseURL string) string {
+	if v := get("MIGRATIONS_DATABASE_URL"); v != "" {
 		return v
 	}
 	return databaseURL

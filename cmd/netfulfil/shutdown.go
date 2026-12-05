@@ -20,9 +20,9 @@ import (
 
 // newHTTPServer builds the REST server around the inbound adapter's
 // routes, on the address from PORT, with a bounded header-read timeout.
-func newHTTPServer(api *inboundhttp.Server) *http.Server {
+func newHTTPServer(get envFunc, api *inboundhttp.Server) *http.Server {
 	return &http.Server{
-		Addr:              addr(),
+		Addr:              addr(get),
 		Handler:           api.Routes(),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
@@ -33,8 +33,7 @@ func newHTTPServer(api *inboundhttp.Server) *http.Server {
 // Kafka cache consumer dies on its own (exit code 1, so the pod restarts),
 // then gives in-flight requests a bounded grace period before the process
 // winds down.
-func serve(
-	ctx context.Context,
+func serve(get envFunc, ctx context.Context,
 	logger *slog.Logger,
 	srv *http.Server,
 	sweep *usecases.SweepAcknowledgementDeadlines,
@@ -48,8 +47,7 @@ func serve(
 	relay *postgres.OutboxRelay,
 	readiness *inboundhttp.Readiness,
 	recompute *usecases.RecomputeCapabilityOffers,
-	capabilityCacheDone []chan struct{},
-) int {
+	capabilityCacheDone []chan struct{}) int {
 	// The caches were started on this outer context, serve's own signal context
 	// is its child: a shutdown cancels the outer one first and the child a moment
 	// later, so a consumer that returns because of it must not look like a death.
@@ -57,14 +55,14 @@ func serve(
 	ctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	go runSweep(ctx, sweep, logger)
-	go runRejectOverdue(ctx, rejectOverdue, logger)
+	go runSweep(get, ctx, sweep, logger)
+	go runRejectOverdue(get, ctx, rejectOverdue, logger)
 	if orphanHolds != nil {
-		go runSweepOrphanedHolds(ctx, orphanHolds, logger)
+		go runSweepOrphanedHolds(get, ctx, orphanHolds, logger)
 	}
-	go runReconcile(ctx, reconcile, logger)
-	go runConfirmPending(ctx, confirmPending, logger)
-	go runRecompute(ctx, recompute, logger)
+	go runReconcile(get, ctx, reconcile, logger)
+	go runConfirmPending(get, ctx, confirmPending, logger)
+	go runRecompute(get, ctx, recompute, logger)
 
 	pollerDone := startPoller(ctx, inbound)
 	profilesDone := startProfileWorker(ctx, logger, profiles)

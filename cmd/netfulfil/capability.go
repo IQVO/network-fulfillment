@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"os"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -37,13 +36,11 @@ import (
 // failure mode than a slightly slower boot (ADR 0001 §8: a throttled
 // offer must be provably correct, never a guess from an incomplete
 // read model).
-func wireCapabilityOffer(
-	ctx context.Context,
+func wireCapabilityOffer(get envFunc, ctx context.Context,
 	pool *pgxpool.Pool,
 	brokers []string,
 	translation ports.ProductTranslation,
-	logger *slog.Logger,
-) (*postgres.CapabilityOfferRepo, *usecases.RecomputeCapabilityOffers, []chan struct{}, func(), error) {
+	logger *slog.Logger) (*postgres.CapabilityOfferRepo, *usecases.RecomputeCapabilityOffers, []chan struct{}, func(), error) {
 	pathCap, capacity, runDone, err := startCapabilityOfferCaches(ctx, brokers, logger)
 	if err != nil {
 		return nil, nil, nil, func() {}, err
@@ -53,13 +50,13 @@ func wireCapabilityOffer(
 	offers := postgres.NewCapabilityOfferRepo(pool)
 	recompute := &usecases.RecomputeCapabilityOffers{
 		Translation: translation,
-		Inventory:   wireInventoryClient(),
+		Inventory:   wireInventoryClient(get),
 		PathCap:     pathCap,
 		Capacity:    capacity,
 		Offers:      offers,
 		Clock:       system.Clock{},
 		Logger:      logger,
-		SiteId:      siteId(),
+		SiteId:      siteId(get),
 	}
 
 	closeFn := func() { closeCaches(pathCap, capacity) }
@@ -164,8 +161,8 @@ func waitCachesReady(ctx context.Context, logger *slog.Logger, pathCap *processp
 // usable-inventory read model (INVENTORY_STORAGE_URL, defaulting to
 // localhost for local dev, matching ORDER_MANAGEMENT_URL's own default
 // in wirePlanner).
-func wireInventoryClient() ports.InventoryAvailability {
-	inventoryURL := os.Getenv("INVENTORY_STORAGE_URL")
+func wireInventoryClient(get envFunc) ports.InventoryAvailability {
+	inventoryURL := get("INVENTORY_STORAGE_URL")
 	if inventoryURL == "" {
 		inventoryURL = "http://localhost:8080"
 	}
@@ -183,8 +180,8 @@ func closeCaches(pathCap *processpathcache.Consumer, capacity *pathcapacitycache
 
 // runRecompute drives RecomputeCapabilityOffers on a ticker, exactly
 // mirroring runSweep's shape.
-func runRecompute(ctx context.Context, recompute *usecases.RecomputeCapabilityOffers, logger *slog.Logger) {
-	ticker := time.NewTicker(recomputeInterval())
+func runRecompute(get envFunc, ctx context.Context, recompute *usecases.RecomputeCapabilityOffers, logger *slog.Logger) {
+	ticker := time.NewTicker(recomputeInterval(get))
 	defer ticker.Stop()
 	for {
 		select {
