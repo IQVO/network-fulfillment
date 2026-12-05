@@ -205,8 +205,12 @@ func expectFirstProfile(t *testing.T, ctx context.Context, rig *liveRig, feed *p
 		expectEqual(t, "days of "+c.LocalTime, len(c.Days), 7)
 	}
 	expectEqual(t, "operating days", len(b.OperatingHoursByDay), 7)
-	expectEqual(t, "ledger row", rig.text(t, ctx, `SELECT status FROM network_submissions WHERE kind = 'NODE_PROFILE' AND subject = $1`, liveSite+"#1#1"), "SUCCESS")
-	expectEqual(t, "persisted revision", rig.count(t, ctx, `SELECT revision FROM network_node_profiles WHERE site_code = $1`, liveSite), 1)
+	expectSettled(t, ctx, "ledger row", "SUCCESS", func() string {
+		return rig.text(t, ctx, `SELECT status FROM network_submissions WHERE kind = 'NODE_PROFILE' AND subject = $1`, liveSite+"#1#1")
+	})
+	expectSettled(t, ctx, "persisted revision", 1, func() int {
+		return rig.countOrZero(t, ctx, `SELECT revision FROM network_node_profiles WHERE site_code = $1`, liveSite)
+	})
 }
 
 // expectNothingResent waits for several passes and checks the network heard nothing more.
@@ -233,8 +237,12 @@ func expectRevision(t *testing.T, ctx context.Context, rig *liveRig, revision in
 		}
 	}
 	expectEqual(t, "operating days", len(b.OperatingHoursByDay), len(days))
-	expectEqual(t, "ledger row", rig.text(t, ctx, `SELECT status FROM network_submissions WHERE kind = 'NODE_PROFILE' AND subject = $1`, fmt.Sprintf("%s#%d#1", liveSite, revision)), "SUCCESS")
-	expectEqual(t, "persisted revision", rig.count(t, ctx, `SELECT revision FROM network_node_profiles WHERE site_code = $1`, liveSite), revision)
+	expectSettled(t, ctx, "ledger row", "SUCCESS", func() string {
+		return rig.text(t, ctx, `SELECT status FROM network_submissions WHERE kind = 'NODE_PROFILE' AND subject = $1`, fmt.Sprintf("%s#%d#1", liveSite, revision))
+	})
+	expectSettled(t, ctx, "persisted revision", revision, func() int {
+		return rig.countOrZero(t, ctx, `SELECT revision FROM network_node_profiles WHERE site_code = $1`, liveSite)
+	})
 	expectEqual(t, "revision the network holds", rig.network.profileRevisionOf("N-1"), revision)
 }
 

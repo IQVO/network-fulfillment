@@ -174,7 +174,9 @@ func expectFeed(t *testing.T, ctx context.Context, rig *liveRig, f fakeInventory
 		t.Fatalf("feed lines = %+v, want %+v", f.Lines, lines)
 	}
 	expectEqual(t, "transaction", f.Status, status)
-	expectEqual(t, "ledger row", rig.text(t, ctx, `SELECT status FROM network_submissions WHERE kind = 'INVENTORY' AND subject = $1`, feedSubject(asOf)), status)
+	expectSettled(t, ctx, "ledger row", status, func() string {
+		return rig.text(t, ctx, `SELECT status FROM network_submissions WHERE kind = 'INVENTORY' AND subject = $1`, feedSubject(asOf))
+	})
 }
 
 func expectStock(t *testing.T, rig *liveRig, listing string, want int) {

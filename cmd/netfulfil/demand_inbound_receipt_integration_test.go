@@ -147,7 +147,9 @@ func TestInboundReceipt_ClosedReceiptIsReportedExactlyOnce(t *testing.T) {
 	})
 
 	t.Run("the transaction is recorded in the ledger and the projection ignores foreign ASNs", func(t *testing.T) {
-		expectEqual(t, "ledger status", rig.text(t, ctx, `SELECT status FROM network_submissions WHERE kind = 'INBOUND_RECEIPT' AND subject = 'SHP-R'`), "SUCCESS")
+		expectSettled(t, ctx, "ledger status", "SUCCESS", func() string {
+			return rig.text(t, ctx, `SELECT status FROM network_submissions WHERE kind = 'INBOUND_RECEIPT' AND subject = 'SHP-R'`)
+		})
 		if tx := rig.text(t, ctx, `SELECT transaction_id FROM network_submissions WHERE kind = 'INBOUND_RECEIPT' AND subject = 'SHP-R'`); !strings.HasPrefix(tx, "tx-rcpt-") {
 			t.Fatalf("transaction id = %q", tx)
 		}

@@ -305,6 +305,24 @@ func startE2EServiceWith(t *testing.T, ctx context.Context, env e2eEnv, override
 	return stop
 }
 
+// settleTimeout bounds how long an assertion waits for the service to finish
+// recording what it already sent.
+const settleTimeout = 30 * time.Second
+
+// expectSettled asserts that read() returns want, giving the service up to
+// settleTimeout to get there. A test learns that the service SENT something
+// from the fake network it talks to; the service records the outcome (ledger
+// row, persisted revision) a moment later, so a single read right after the
+// wait asserts half a fold: green by timing locally, red under CI load.
+func expectSettled[T comparable](t *testing.T, ctx context.Context, label string, want T, read func() T) {
+	t.Helper()
+	deadline := time.Now().Add(settleTimeout)
+	for read() != want && time.Now().Before(deadline) && ctx.Err() == nil {
+		time.Sleep(100 * time.Millisecond)
+	}
+	expectEqual(t, label, read(), want)
+}
+
 // e2eKeys numbers the fresh Idempotency-Key of every POST e2eDo sends.
 var e2eKeys atomic.Int64
 
