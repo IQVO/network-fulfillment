@@ -305,6 +305,26 @@ func startE2EServiceWith(t *testing.T, ctx context.Context, env e2eEnv, override
 	return stop
 }
 
+// rigConcurrency bounds how many tests hold a Postgres + Kafka rig at once.
+// Each rig is a JVM broker under -race: more than the runner's cores starves
+// the brokers and the services' own timeouts.
+const rigConcurrency = 4
+
+var rigSlots = make(chan struct{}, rigConcurrency)
+
+// parallelRig is the first line of every test that boots its own containers
+// and run(): it lets the test run beside the others (each one has its own
+// containers, listen address and fakes, and run() reads its configuration from
+// the lookup it is handed, never the process environment) and takes one of
+// rigConcurrency slots BEFORE the test builds its timeout context, so waiting
+// for a slot never eats the test's own budget. The slot is released last.
+func parallelRig(t *testing.T) {
+	t.Helper()
+	t.Parallel()
+	rigSlots <- struct{}{}
+	t.Cleanup(func() { <-rigSlots })
+}
+
 // settleTimeout bounds how long an assertion waits for the service to finish
 // recording what it already sent.
 const settleTimeout = 30 * time.Second
@@ -415,6 +435,7 @@ func e2eEventsOn(t *testing.T, ctx context.Context, brokers []string, topic stri
 }
 
 func TestRunOnRealPostgresAndKafka(t *testing.T) {
+	parallelRig(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 270*time.Second)
 	defer cancel()
 	env := startE2EInfra(t, ctx)

@@ -156,6 +156,7 @@ func expectEqual[T comparable](t *testing.T, what string, got, want T) {
 //
 // The site is registered as a node first, from NETWORK_NODES_FILE.
 func TestLiveDemand_PollToShipmentConfirmation(t *testing.T) {
+	parallelRig(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 270*time.Second)
 	defer cancel()
 	rig := startLiveRig(t, ctx)
@@ -310,6 +311,7 @@ func expectOutboxEvents(t *testing.T, ctx context.Context, rig *liveRig, ref str
 // network keeps the acknowledgement's transaction PROCESSING until released,
 // so the order is still SUBMITTED when the service stops and when it comes back.
 func TestLiveDemand_RestartAfterAcknowledgementSubmitted(t *testing.T) {
+	parallelRig(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 270*time.Second)
 	defer cancel()
 	rig := startLiveRig(t, ctx)

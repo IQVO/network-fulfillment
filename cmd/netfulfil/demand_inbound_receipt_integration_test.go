@@ -96,6 +96,7 @@ func (r *inboundRig) receiptStatus(t *testing.T, ctx context.Context, asn string
 // the carton events before it) to POST /vendor/inbound-receipts, once, whatever
 // is redelivered, restarted or produced for another ASN.
 func TestInboundReceipt_ClosedReceiptIsReportedExactlyOnce(t *testing.T) {
+	parallelRig(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 270*time.Second)
 	defer cancel()
 	rig := startInboundRig(t, ctx)
@@ -171,6 +172,7 @@ func TestInboundReceipt_ClosedReceiptIsReportedExactlyOnce(t *testing.T) {
 // TestInboundReceipt_ARefusalByTheNetworkParksTheReceipt: a receipt the network
 // fails for good is REJECTED, logged, and not sent again.
 func TestInboundReceipt_ARefusalByTheNetworkParksTheReceipt(t *testing.T) {
+	parallelRig(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 270*time.Second)
 	defer cancel()
 	rig := startInboundRig(t, ctx)

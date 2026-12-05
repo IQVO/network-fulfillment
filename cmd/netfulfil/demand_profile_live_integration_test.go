@@ -260,6 +260,7 @@ func lowerDays(days []string) []string {
 // node profile end to end. The site is already a node on the network (adoption),
 // so the demand loop maps it and the profile worker declares for it.
 func TestLiveProfile_DeclaredOnceChangedByTheScheduleAndContinuedAcrossARestart(t *testing.T) {
+	parallelRig(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 270*time.Second)
 	defer cancel()
 	rig := startLiveRig(t, ctx)

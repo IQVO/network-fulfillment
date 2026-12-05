@@ -212,6 +212,7 @@ func publishInventoryCaches(t *testing.T, ctx context.Context, rig *liveRig) {
 // again, not by later passes and not after a restart, until an hour has passed
 // since the one the network holds; a figure that changed is sent at once.
 func TestLiveInventory_FedWithTheProfileAfterTheOffersExistAndNotResentWhileUnchanged(t *testing.T) {
+	parallelRig(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 285*time.Second)
 	defer cancel()
 	rig := startLiveRig(t, ctx)
@@ -284,6 +285,7 @@ func TestLiveInventory_FedWithTheProfileAfterTheOffersExistAndNotResentWhileUnch
 // is mapped to its node by the first poll of the run, so the first pass of the feed
 // may find no node yet and wait for the next.
 func TestLiveInventory_AListingTheNetworkRefusesIsLeftOutOfTheNextFeeds(t *testing.T) {
+	parallelRig(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 285*time.Second)
 	defer cancel()
 	rig := startLiveRig(t, ctx)
