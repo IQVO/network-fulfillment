@@ -71,7 +71,7 @@ func bootNetwork(t *testing.T) (cfg bootConfig, nodes []retailnetwork.NodeDefini
 	if err != nil {
 		return cfg, nil, nil, err
 	}
-	gateway, err = wireGateway(quietLogger(), cfg.network, nodes, producttranslation.New(), nil, nil)
+	gateway, err = wireGateway(os.Getenv, quietLogger(), cfg.network, nodes, producttranslation.New(), nil, nil)
 	return cfg, nodes, gateway, err
 }
 
@@ -210,7 +210,7 @@ func TestNetworkWiring_SeedFile(t *testing.T) {
 		if err != nil {
 			t.Fatalf("wiring: %v", err)
 		}
-		err = seedStubDemand(gateway, quietLogger())
+		err = seedStubDemand(os.Getenv, gateway, quietLogger())
 		if err == nil || !strings.Contains(err.Error(), "NETWORK_SEED_FILE") {
 			t.Fatalf("seedStubDemand on the live gateway = %v, want an error naming NETWORK_SEED_FILE", err)
 		}
@@ -221,7 +221,7 @@ func TestNetworkWiring_SeedFile(t *testing.T) {
 		if err != nil {
 			t.Fatalf("wiring: %v", err)
 		}
-		if err := seedStubDemand(gateway, quietLogger()); err != nil {
+		if err := seedStubDemand(os.Getenv, gateway, quietLogger()); err != nil {
 			t.Fatalf("seedStubDemand on the stub: %v", err)
 		}
 	})

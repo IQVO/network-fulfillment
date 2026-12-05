@@ -3,7 +3,6 @@ package main
 import (
 	"fmt"
 	"log/slog"
-	"os"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -62,14 +61,12 @@ func loadNetworkNodes(logger *slog.Logger, cfg networkConfig) ([]retailnetwork.N
 // Refusing to boot on a bad live configuration is deliberate. A deployment that
 // asked for a real network and silently got a stub would look healthy while
 // answering nobody.
-func wireGateway(
-	logger *slog.Logger,
+func wireGateway(get envFunc, logger *slog.Logger,
 	cfg networkConfig,
 	nodes []retailnetwork.NodeDefinition,
 	listings retailnetwork.ListingResolver,
 	pool *pgxpool.Pool,
-	breaker resilience.StateRecorder,
-) (ports.NetworkGateway, error) {
+	breaker resilience.StateRecorder) (ports.NetworkGateway, error) {
 	if cfg.mode != retailnetwork.ModeLive {
 		logger.Info("network gateway wired", "mode", cfg.mode)
 		return retailnetwork.NewStubGateway(logger), nil
@@ -77,7 +74,7 @@ func wireGateway(
 	gateway, err := retailnetwork.NewLiveGateway(retailnetwork.LiveConfig{
 		BaseURL:  cfg.baseURL,
 		VendorID: cfg.vendorID,
-		Sites:    []string{string(siteId())},
+		Sites:    []string{string(siteId(get))},
 		Nodes:    nodes,
 		Store:    retailnetwork.NewPGStore(pool),
 		Listings: listings,
@@ -87,7 +84,7 @@ func wireGateway(
 	if err != nil {
 		return nil, err
 	}
-	logger.Info("network gateway wired", "mode", cfg.mode, "baseURL", cfg.baseURL, "vendorId", cfg.vendorID, "site", siteId(), "nodeDefinitions", len(nodes))
+	logger.Info("network gateway wired", "mode", cfg.mode, "baseURL", cfg.baseURL, "vendorId", cfg.vendorID, "site", siteId(get), "nodeDefinitions", len(nodes))
 	return gateway, nil
 }
 
@@ -98,8 +95,8 @@ func wireGateway(
 // seed file set against a real gateway is a configuration MISTAKE worth
 // failing on, not something to ignore: it means someone expected demand
 // to appear and it silently never would.
-func seedStubDemand(gateway ports.NetworkGateway, logger *slog.Logger) error {
-	path := os.Getenv("NETWORK_SEED_FILE")
+func seedStubDemand(get envFunc, gateway ports.NetworkGateway, logger *slog.Logger) error {
+	path := get("NETWORK_SEED_FILE")
 	if path == "" {
 		return nil
 	}
@@ -127,9 +124,9 @@ func seedStubDemand(gateway ports.NetworkGateway, logger *slog.Logger) error {
 // the translation of a network product to a SKU (inbound), the SKUs a site
 // lists (the inventory feed's catalogue) and the listing a SKU is fed under
 // there (the live gateway). It is read-only once loaded.
-func loadProductTranslation(logger *slog.Logger) (*producttranslation.Dictionary, error) {
+func loadProductTranslation(get envFunc, logger *slog.Logger) (*producttranslation.Dictionary, error) {
 	translation := producttranslation.New()
-	path := os.Getenv("PRODUCT_TRANSLATION_FILE")
+	path := get("PRODUCT_TRANSLATION_FILE")
 	if path == "" {
 		// WARN, not INFO: a deployment with no dictionary is running, and
 		// will reject everything the network sends.
@@ -161,8 +158,8 @@ func loadProductTranslation(logger *slog.Logger) (*producttranslation.Dictionary
 // siteMap is NETWORK_SITE_MAP, validated at boot (ADR 0035): the planner
 // translates the network's site to the warehouse site with it, and holds no
 // other copy of it.
-func wirePlanner(metrics *telemetry.CircuitBreakerMetrics, siteMap networkSiteMap, logger *slog.Logger) ports.FulfillmentPlanner {
-	omBase := os.Getenv("ORDER_MANAGEMENT_URL")
+func wirePlanner(get envFunc, metrics *telemetry.CircuitBreakerMetrics, siteMap networkSiteMap, logger *slog.Logger) ports.FulfillmentPlanner {
+	omBase := get("ORDER_MANAGEMENT_URL")
 	if omBase == "" {
 		omBase = "http://localhost:8080"
 	}
@@ -219,14 +216,12 @@ func wireUseCases(
 // wireOrphanHoldSweep builds the orphaned-hold sweep (ADR 0024), or returns
 // nil when ORPHAN_HOLD_SWEEP_ENABLED turns it off (a safety net inside this
 // context, not a database or broker stand-in).
-func wireOrphanHoldSweep(
-	orders ports.NetworkOrderRepo,
+func wireOrphanHoldSweep(get envFunc, orders ports.NetworkOrderRepo,
 	planner ports.FulfillmentPlanner,
 	events ports.EventPublisher,
 	pool *pgxpool.Pool,
-	logger *slog.Logger,
-) *usecases.SweepOrphanedHolds {
-	if !orphanHoldSweepEnabled(logger) {
+	logger *slog.Logger) *usecases.SweepOrphanedHolds {
+	if !orphanHoldSweepEnabled(get, logger) {
 		logger.Warn("orphaned-hold sweep disabled by ORPHAN_HOLD_SWEEP_ENABLED: a hold nobody decides stays reserved in order-management")
 		return nil
 	}
@@ -237,7 +232,7 @@ func wireOrphanHoldSweep(
 		Clock:      system.Clock{},
 		UnitOfWork: postgres.NewUnitOfWork(pool),
 		Metrics:    telemetry.NewOrphanHoldMetrics(nil),
-		Grace:      orphanHoldGrace(logger),
+		Grace:      orphanHoldGrace(get, logger),
 	}
 }
 

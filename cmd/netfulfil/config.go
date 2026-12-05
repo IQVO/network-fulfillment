@@ -49,6 +49,12 @@ type networkConfig struct {
 // loadNetworkConfig reads NETWORK_MODE and, in live mode, the variables the
 // Vendor API adapter cannot run without. A missing one stops the boot with one
 // error naming every variable that is absent, before anything is dialled.
+// envFunc reads one environment variable: os.Getenv in production, a map lookup
+// in tests. run() and everything it wires take it as a parameter instead of
+// reading the process environment, so two runs can boot in one test binary
+// side by side (t.Setenv forbids t.Parallel).
+type envFunc = func(string) string
+
 func loadNetworkConfig(get func(string) string) (networkConfig, error) {
 	cfg := networkConfig{mode: retailnetwork.ParseMode(get("NETWORK_MODE"))}
 	if cfg.mode != retailnetwork.ModeLive {
@@ -152,8 +158,8 @@ func checkCapabilityOffer(raw string) error {
 // durationEnv parses key as a time.Duration, falling back on absence or a
 // malformed value (logged only implicitly: the relay interval is a
 // tuning knob, not a contract worth failing boot over).
-func durationEnv(key string, fallback time.Duration) time.Duration {
-	v := os.Getenv(key)
+func durationEnv(get envFunc, key string, fallback time.Duration) time.Duration {
+	v := get(key)
 	if v == "" {
 		return fallback
 	}
@@ -168,15 +174,15 @@ func durationEnv(key string, fallback time.Duration) time.Duration {
 // sends exclude an outbox row from the relay's claims. Unset means
 // postgres.DefaultOutboxMaxAttempts (20); 0 means unlimited (the pre-ADR
 // behaviour, where one poison row blocks the relay forever).
-func outboxMaxAttempts(logger *slog.Logger) int {
-	return envInt(logger, "OUTBOX_MAX_ATTEMPTS", postgres.DefaultOutboxMaxAttempts)
+func outboxMaxAttempts(get envFunc, logger *slog.Logger) int {
+	return envInt(get, logger, "OUTBOX_MAX_ATTEMPTS", postgres.DefaultOutboxMaxAttempts)
 }
 
 // envInt parses a non-negative integer env var. Unset yields def; an invalid
 // or negative value logs a warning and yields def, so a typo can never
 // silently remove a limit. "0" is valid and its meaning is the caller's.
-func envInt(logger *slog.Logger, key string, def int) int {
-	raw := os.Getenv(key)
+func envInt(get envFunc, logger *slog.Logger, key string, def int) int {
+	raw := get(key)
 	if raw == "" {
 		return def
 	}
@@ -191,8 +197,8 @@ func envInt(logger *slog.Logger, key string, def int) int {
 // siteId is the single site CapabilityOffer recompute targets (ADR 0001
 // §8's inherited single-site simplification — see
 // RecomputeCapabilityOffers's own doc comment on SiteId).
-func siteId() shared.SiteId {
-	if v := os.Getenv("SITE_ID"); v != "" {
+func siteId(get envFunc) shared.SiteId {
+	if v := get("SITE_ID"); v != "" {
 		return shared.SiteId(v)
 	}
 	return shared.SiteId("site-1")
@@ -254,12 +260,12 @@ func parseSiteMapEntry(entry string) (network, warehouse shared.SiteId, err erro
 }
 
 // recomputeInterval bounds how often RecomputeCapabilityOffers runs.
-func recomputeInterval() time.Duration {
-	return durationEnv("RECOMPUTE_INTERVAL", time.Minute)
+func recomputeInterval(get envFunc) time.Duration {
+	return durationEnv(get, "RECOMPUTE_INTERVAL", time.Minute)
 }
 
-func pollInterval() time.Duration {
-	if v := os.Getenv("POLL_INTERVAL"); v != "" {
+func pollInterval(get envFunc) time.Duration {
+	if v := get("POLL_INTERVAL"); v != "" {
 		if d, err := time.ParseDuration(v); err == nil {
 			return d
 		}
@@ -269,8 +275,8 @@ func pollInterval() time.Duration {
 	return time.Minute
 }
 
-func sweepInterval() time.Duration {
-	if v := os.Getenv("SWEEP_INTERVAL"); v != "" {
+func sweepInterval(get envFunc) time.Duration {
+	if v := get("SWEEP_INTERVAL"); v != "" {
 		if d, err := time.ParseDuration(v); err == nil {
 			return d
 		}
@@ -289,8 +295,8 @@ const defaultProfileInterval = 5 * time.Minute
 // zero duration as malformed). A negative or malformed value logs a warning and
 // yields the default, so a typo cannot silently switch the declaration off.
 // The bool is false when the worker is disabled.
-func profileInterval(logger *slog.Logger) (time.Duration, bool) {
-	return switchableInterval(logger, "NETWORK_PROFILE_INTERVAL", os.Getenv("NETWORK_PROFILE_INTERVAL"), defaultProfileInterval)
+func profileInterval(get envFunc, logger *slog.Logger) (time.Duration, bool) {
+	return switchableInterval(logger, "NETWORK_PROFILE_INTERVAL", get("NETWORK_PROFILE_INTERVAL"), defaultProfileInterval)
 }
 
 // defaultInventoryInterval is how often the inventory feed is planned and, when
@@ -304,8 +310,8 @@ const defaultInventoryInterval = 5 * time.Minute
 // defaultInventoryInterval, "0" disables the feed worker, a negative or
 // malformed value warns and yields the default. The bool is false when the
 // worker is disabled.
-func inventoryInterval(logger *slog.Logger) (time.Duration, bool) {
-	return switchableInterval(logger, "NETWORK_INVENTORY_INTERVAL", os.Getenv("NETWORK_INVENTORY_INTERVAL"), defaultInventoryInterval)
+func inventoryInterval(get envFunc, logger *slog.Logger) (time.Duration, bool) {
+	return switchableInterval(logger, "NETWORK_INVENTORY_INTERVAL", get("NETWORK_INVENTORY_INTERVAL"), defaultInventoryInterval)
 }
 
 // switchableInterval parses the value of the variable called name as a Go
@@ -339,8 +345,8 @@ const defaultOrphanHoldGrace = time.Hour
 // strconv.ParseBool accepts is honoured case-insensitively; an unparseable
 // value keeps it ON and logs a warning, so a typo can never switch the safety
 // net off silently.
-func orphanHoldSweepEnabled(logger *slog.Logger) bool {
-	raw := strings.TrimSpace(os.Getenv("ORPHAN_HOLD_SWEEP_ENABLED"))
+func orphanHoldSweepEnabled(get envFunc, logger *slog.Logger) bool {
+	raw := strings.TrimSpace(get("ORPHAN_HOLD_SWEEP_ENABLED"))
 	if raw == "" {
 		return true
 	}
@@ -357,8 +363,8 @@ func orphanHoldSweepEnabled(logger *slog.Logger) bool {
 // and means no grace, which is why this cannot reuse durationEnv: that treats a
 // zero duration as malformed. A negative or malformed value logs a warning and
 // yields the default.
-func orphanHoldGrace(logger *slog.Logger) time.Duration {
-	raw := strings.TrimSpace(os.Getenv("ORPHAN_HOLD_GRACE"))
+func orphanHoldGrace(get envFunc, logger *slog.Logger) time.Duration {
+	raw := strings.TrimSpace(get("ORPHAN_HOLD_GRACE"))
 	if raw == "" {
 		return defaultOrphanHoldGrace
 	}
@@ -370,8 +376,8 @@ func orphanHoldGrace(logger *slog.Logger) time.Duration {
 	return d
 }
 
-func addr() string {
-	if p := os.Getenv("PORT"); p != "" {
+func addr(get envFunc) string {
+	if p := get("PORT"); p != "" {
 		return ":" + p
 	}
 	return ":8080"
@@ -379,8 +385,8 @@ func addr() string {
 
 // migrationsPath is where the migrations live in the container image (see
 // Dockerfile), overridable for a local run from the repo root.
-func migrationsPath() string {
-	if p := os.Getenv("MIGRATIONS_PATH"); p != "" {
+func migrationsPath(get envFunc) string {
+	if p := get("MIGRATIONS_PATH"); p != "" {
 		return p
 	}
 	return "/app/migrations"
@@ -388,8 +394,8 @@ func migrationsPath() string {
 
 // getenv returns the environment variable key, or fallback when it is unset
 // or empty.
-func getenv(key, fallback string) string {
-	if v := os.Getenv(key); v != "" {
+func envOr(get envFunc, key, fallback string) string {
+	if v := get(key); v != "" {
 		return v
 	}
 	return fallback

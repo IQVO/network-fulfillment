@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -73,7 +74,7 @@ func TestLoadBootConfig_LiveWithoutTheInboundURLsIsRefused(t *testing.T) {
 
 func TestNetworkSites_AreSiteIDPlusTheNodeDefinitionsWithoutDuplicates(t *testing.T) {
 	t.Setenv("SITE_ID", "FC-1")
-	got := networkSites([]retailnetwork.NodeDefinition{{SiteCode: "FC-2"}, {SiteCode: "FC-1"}, {SiteCode: "FC-2"}})
+	got := networkSites(os.Getenv, []retailnetwork.NodeDefinition{{SiteCode: "FC-2"}, {SiteCode: "FC-1"}, {SiteCode: "FC-2"}})
 	want := []shared.SiteId{"FC-1", "FC-2"}
 	if len(got) != 2 || got[0] != want[0] || got[1] != want[1] {
 		t.Fatalf("sites = %v, want %v", got, want)
@@ -82,11 +83,11 @@ func TestNetworkSites_AreSiteIDPlusTheNodeDefinitionsWithoutDuplicates(t *testin
 
 func TestInboundIntakeInterval(t *testing.T) {
 	t.Setenv("INBOUND_INTAKE_INTERVAL", "")
-	if got := inboundIntakeInterval(); got != 30*time.Second {
+	if got := inboundIntakeInterval(os.Getenv); got != 30*time.Second {
 		t.Errorf("default = %v", got)
 	}
 	t.Setenv("INBOUND_INTAKE_INTERVAL", "5s")
-	if got := inboundIntakeInterval(); got != 5*time.Second {
+	if got := inboundIntakeInterval(os.Getenv); got != 5*time.Second {
 		t.Errorf("set = %v", got)
 	}
 }

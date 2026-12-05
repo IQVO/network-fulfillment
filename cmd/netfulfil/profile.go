@@ -29,17 +29,15 @@ type sitesOf interface{ Sites() []string }
 // never starts it. It reads the same two caches RecomputeCapabilityOffers
 // does (the CPT schedule with cycle times, and the remaining path capacity),
 // and declares for the sites the gateway itself converges onto nodes.
-func wireNodeProfiles(
-	logger *slog.Logger,
+func wireNodeProfiles(get envFunc, logger *slog.Logger,
 	mode retailnetwork.Mode,
 	gateway ports.NetworkGateway,
 	pathCap ports.ProcessPathCapability,
-	capacity ports.PathCapacity,
-) *profileWorker {
+	capacity ports.PathCapacity) *profileWorker {
 	if mode != retailnetwork.ModeLive {
 		return nil
 	}
-	every, enabled := profileInterval(logger)
+	every, enabled := profileInterval(get, logger)
 	if !enabled {
 		logger.Warn("node profile declaration disabled by NETWORK_PROFILE_INTERVAL=0: the network keeps whatever profile it has, and judges our acknowledgements by it")
 		return nil

@@ -245,45 +245,43 @@ func startE2EService(t *testing.T, ctx context.Context, env e2eEnv) func() (int,
 
 // startE2EServiceWith is startE2EService with extra environment applied after
 // the stub-mode defaults, so a test can switch the network to live, change the
-// intervals or blank a variable. The variables are set with t.Setenv, so they
-// are undone when the test ends.
+// intervals or blank a variable. The variables reach run() as an injected
+// lookup, never the process environment, so tests using it may run in parallel.
 func startE2EServiceWith(t *testing.T, ctx context.Context, env e2eEnv, overrides map[string]string) func() (int, error) {
 	t.Helper()
 	_, port, err := net.SplitHostPort(env.addr)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("DATABASE_URL", env.dsn)
-	t.Setenv("MIGRATIONS_DATABASE_URL", "")
-	t.Setenv("MIGRATIONS_PATH", "../../migrations")
-	t.Setenv("KAFKA_BROKERS", strings.Join(env.brokers, ","))
-	t.Setenv("EVENT_PUBLISHER", "kafka")
-	t.Setenv("CAPABILITY_OFFER_ENABLED", "true")
-	t.Setenv("PORT", port)
-	t.Setenv("SITE_ID", e2eSite)
-	t.Setenv("NETWORK_MODE", "stub")
-	t.Setenv("NETWORK_BASE_URL", "")
-	t.Setenv("NETWORK_SEED_FILE", filepath.Join(env.dir, "seed.json"))
-	t.Setenv("PRODUCT_TRANSLATION_FILE", filepath.Join(env.dir, "products.json"))
-	t.Setenv("ORDER_MANAGEMENT_URL", env.omURL)
-	t.Setenv("INVENTORY_STORAGE_URL", env.omURL)
-	t.Setenv("POLL_INTERVAL", "500ms")
-	t.Setenv("SWEEP_INTERVAL", "1h")
-	t.Setenv("RECOMPUTE_INTERVAL", "1h")
-	t.Setenv("OUTBOX_RELAY_INTERVAL", "200ms")
-	t.Setenv("LOG_LEVEL", "error")
-	// No collector in this test: keep the OTel exporters from retrying a dial
-	// to localhost:4317 at shutdown.
-	t.Setenv("OTEL_SDK_DISABLED", "true")
-	t.Setenv("OTEL_TRACES_EXPORTER", "none")
-	t.Setenv("OTEL_METRICS_EXPORTER", "none")
-	for k, v := range overrides {
-		t.Setenv(k, v)
+	vars := map[string]string{
+		"DATABASE_URL":             env.dsn,
+		"MIGRATIONS_DATABASE_URL":  "",
+		"MIGRATIONS_PATH":          "../../migrations",
+		"KAFKA_BROKERS":            strings.Join(env.brokers, ","),
+		"EVENT_PUBLISHER":          "kafka",
+		"CAPABILITY_OFFER_ENABLED": "true",
+		"PORT":                     port,
+		"SITE_ID":                  e2eSite,
+		"NETWORK_MODE":             "stub",
+		"NETWORK_BASE_URL":         "",
+		"NETWORK_SEED_FILE":        filepath.Join(env.dir, "seed.json"),
+		"PRODUCT_TRANSLATION_FILE": filepath.Join(env.dir, "products.json"),
+		"ORDER_MANAGEMENT_URL":     env.omURL,
+		"INVENTORY_STORAGE_URL":    env.omURL,
+		"POLL_INTERVAL":            "500ms",
+		"SWEEP_INTERVAL":           "1h",
+		"RECOMPUTE_INTERVAL":       "1h",
+		"OUTBOX_RELAY_INTERVAL":    "200ms",
+		"LOG_LEVEL":                "error",
 	}
+	for k, v := range overrides {
+		vars[k] = v
+	}
+	get := func(k string) string { return vars[k] }
 
 	runCtx, cancel := context.WithCancel(ctx)
 	done := make(chan int, 1)
-	go func() { done <- run(runCtx) }()
+	go func() { done <- run(runCtx, get) }()
 	stopped := false
 	stop := func() (int, error) {
 		if stopped {

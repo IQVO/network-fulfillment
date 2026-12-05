@@ -37,7 +37,7 @@ import (
 )
 
 func main() {
-	os.Exit(run(context.Background()))
+	os.Exit(run(context.Background(), os.Getenv))
 }
 
 // infra is what bootInfra builds before any use case exists: the
@@ -61,17 +61,17 @@ type infra struct {
 // passes a background context), and returns the process exit code. Deferred
 // closers run when run returns, after serve's graceful shutdown has stopped
 // every goroutine touching the pool.
-func run(ctx context.Context) int {
+func run(ctx context.Context, get envFunc) int {
 	// One signal-aware context for the whole process, so the Kafka cache
 	// consumers started during boot stop with the server on SIGTERM too.
 	ctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	logger := newLogger(getenv("LOG_LEVEL", "info"))
+	logger := newLogger(envOr(get, "LOG_LEVEL", "info"))
 
 	// Mandatory configuration FIRST: before telemetry, the listener or any
 	// dial, so a missing variable fails the boot immediately.
-	cfg, err := loadBootConfig(os.Getenv)
+	cfg, err := loadBootConfig(get)
 	if err != nil {
 		logger.Error("invalid configuration", "error", err)
 		return 1
@@ -80,8 +80,8 @@ func run(ctx context.Context) int {
 	// OTLP trace + metric export and Go runtime metrics (ADR 0019). Never
 	// blocks on the Collector. MUST run before wireAPI/Routes(): otelchi
 	// binds the global MeterProvider when the middleware is built.
-	serviceName := getenv("OTEL_SERVICE_NAME", inboundhttp.DefaultServiceName)
-	otelClose, ok := setupTelemetry(serviceName, logger)
+	serviceName := envOr(get, "OTEL_SERVICE_NAME", inboundhttp.DefaultServiceName)
+	otelClose, ok := setupTelemetry(get, serviceName, logger)
 	if !ok {
 		return 1
 	}
@@ -97,20 +97,20 @@ func run(ctx context.Context) int {
 	// network's (ADR 0026 Decision 8) both report into it, served at /metrics.
 	circuitBreakerMetrics := telemetry.NewCircuitBreakerMetrics()
 
-	in, closeInfra, ok := bootInfra(ctx, logger, cfg, circuitBreakerMetrics)
+	in, closeInfra, ok := bootInfra(get, ctx, logger, cfg, circuitBreakerMetrics)
 	if !ok {
 		return 1
 	}
 	defer closeInfra()
 
-	planner := wirePlanner(circuitBreakerMetrics, cfg.siteMap, logger)
+	planner := wirePlanner(get, circuitBreakerMetrics, cfg.siteMap, logger)
 
 	// readiness gates GET /readyz (ADR 0004 §graceful shutdown): 503
 	// dependency-unavailable while either dependency is down; /healthz
 	// stays 200. See wireReadiness for the flip-on-shutdown contract.
 	readiness := wireReadiness(in, cfg)
 
-	eventPublisher, relay, closeEventPublisher := wireEventPublisher(in.pool, cfg.kafkaBrokers, logger)
+	eventPublisher, relay, closeEventPublisher := wireEventPublisher(get, in.pool, cfg.kafkaBrokers, logger)
 	defer closeEventPublisher()
 
 	// The ONE confirm use case, shared by the REST endpoint and the
@@ -120,13 +120,13 @@ func run(ctx context.Context) int {
 
 	receive, sweep, rejectOverdue := wireUseCases(in.orders, in.gateway, planner, in.translation, eventPublisher, in.pool)
 	reconcile := wireReconcile(in.orders, in.gateway, planner, eventPublisher, in.pool)
-	orphanHolds := wireOrphanHoldSweep(in.orders, planner, eventPublisher, in.pool, logger)
-	profiles, inventory := wireSupplyLoop(logger, in)
+	orphanHolds := wireOrphanHoldSweep(get, in.orders, planner, eventPublisher, in.pool, logger)
+	profiles, inventory := wireSupplyLoop(get, logger, in)
 
 	// The inbound leg: the demand poller feeding ReceiveNetworkDemand (the
 	// use case itself is wired in wiring.go; until ADR 0028 nothing in a
 	// deployed environment could create a NetworkOrder at all).
-	inbound := wireInboundPoller(in, receive, logger)
+	inbound := wireInboundPoller(get, in, receive, logger)
 
 	api := wireAPI(apiDeps{
 		orders:      in.orders,
@@ -147,11 +147,11 @@ func run(ctx context.Context) int {
 	// runs in EVERY mode — the topic is a fleet integration topic, not a
 	// network-adapter leg — stopped before the pool closes like the loops.
 	shipmentLoop, stopShipmentLoop := startShipmentConfirmedLoop(ctx, stop,
-		outboundShippingConsumerGroup(os.Getenv), in.orders, confirmShipment, wireDeferShipment(in, logger), cfg.kafkaBrokers, logger)
+		outboundShippingConsumerGroup(get), in.orders, confirmShipment, wireDeferShipment(in, logger), cfg.kafkaBrokers, logger)
 	defer shipmentLoop.stop(stopShipmentLoop, inboundLoopStopBudget)
 
 	// The inbound loop (ADR 0028): live mode only, stopped before the pool closes.
-	loop, stopLoop, err := startInboundLoop(ctx, stop, cfg, in, circuitBreakerMetrics, logger)
+	loop, stopLoop, err := startInboundLoop(get, ctx, stop, cfg, in, circuitBreakerMetrics, logger)
 	if err != nil {
 		logger.Error("cannot wire the inbound loop", "err", err)
 		return 1
@@ -160,7 +160,7 @@ func run(ctx context.Context) int {
 
 	// The node profile worker (ADR 0027) and the inventory feed worker (part 2),
 	// also live mode only, run inside serve with the poller and the sweeps.
-	code := serve(ctx, logger, newHTTPServer(api), sweep, rejectOverdue, orphanHolds, reconcile, wireConfirmPending(in.orders, confirmShipment, in.pool, logger), profiles, inventory, inbound, relay, readiness, in.recompute, in.capDone)
+	code := serve(get, ctx, logger, newHTTPServer(get, api), sweep, rejectOverdue, orphanHolds, reconcile, wireConfirmPending(in.orders, confirmShipment, in.pool, logger), profiles, inventory, inbound, relay, readiness, in.recompute, in.capDone)
 	if loop.failed() && code == 0 {
 		code = 1 // a dead receipt consumer is a failure, whatever the signal said
 	}
@@ -172,9 +172,9 @@ func run(ctx context.Context) int {
 
 // wireInboundPoller builds the demand poller that feeds
 // ReceiveNetworkDemand on the fixed system clock.
-func wireInboundPoller(in infra, receive *usecases.ReceiveNetworkDemand, logger *slog.Logger) *poller.Poller {
+func wireInboundPoller(get envFunc, in infra, receive *usecases.ReceiveNetworkDemand, logger *slog.Logger) *poller.Poller {
 	return poller.New(in.gateway, receive, system.Clock{}, poller.Config{
-		Interval: pollInterval(),
+		Interval: pollInterval(get),
 	}, logger)
 }
 
@@ -196,11 +196,11 @@ func wireReadiness(in infra, cfg bootConfig) *inboundhttp.Readiness {
 // (ADR 0019) under a bounded 10s setup budget — it never blocks on the
 // Collector. The returned closer flushes on shutdown; ok=false means
 // setup failed (already logged) and the caller must boot-fail.
-func setupTelemetry(serviceName string, logger *slog.Logger) (close func(context.Context) error, ok bool) {
+func setupTelemetry(get envFunc, serviceName string, logger *slog.Logger) (close func(context.Context) error, ok bool) {
 	otelCtx, otelCancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer otelCancel()
 	otelClose, err := telemetry.Setup(otelCtx, serviceName,
-		getenv("SERVICE_VERSION", "dev"), getenv("OTEL_EXPORTER_OTLP_ENDPOINT", telemetry.DefaultOTLPEndpoint))
+		envOr(get, "SERVICE_VERSION", "dev"), envOr(get, "OTEL_EXPORTER_OTLP_ENDPOINT", telemetry.DefaultOTLPEndpoint))
 	if err != nil {
 		logger.Error("telemetry setup failed", "error", err)
 		return nil, false
@@ -214,7 +214,7 @@ func setupTelemetry(serviceName string, logger *slog.Logger) (close func(context
 // open pool/reader at that point is irrelevant. On success the returned
 // closer releases the capability-offer caches first, then the order
 // repository (the reverse of their construction).
-func bootInfra(ctx context.Context, logger *slog.Logger, cfg bootConfig, breaker *telemetry.CircuitBreakerMetrics) (in infra, closeAll func(), ok bool) {
+func bootInfra(get envFunc, ctx context.Context, logger *slog.Logger, cfg bootConfig, breaker *telemetry.CircuitBreakerMetrics) (in infra, closeAll func(), ok bool) {
 	in.mode = cfg.network.mode
 
 	// Node definitions and the product dictionary are plain files: read them
@@ -225,14 +225,14 @@ func bootInfra(ctx context.Context, logger *slog.Logger, cfg bootConfig, breaker
 		return infra{}, nil, false
 	}
 
-	dictionary, err := loadProductTranslation(logger)
+	dictionary, err := loadProductTranslation(get, logger)
 	if err != nil {
 		logger.Error("cannot load product translation", "err", err)
 		return infra{}, nil, false
 	}
 	in.translation, in.catalogue = dictionary, dictionary
 
-	orders, pool, closeOrders, err := wireOrders(context.Background(), logger, cfg.databaseURL)
+	orders, pool, closeOrders, err := wireOrders(get, context.Background(), logger, cfg.databaseURL)
 	if err != nil {
 		// A database that cannot be reached fails the boot: there is no
 		// in-memory fallback that would look healthy while forgetting
@@ -245,21 +245,21 @@ func bootInfra(ctx context.Context, logger *slog.Logger, cfg bootConfig, breaker
 	// The gateway comes after the pool because the live one keeps its
 	// identifier maps and submission ledger in this service's Postgres
 	// (ADR 0026 Decision 4; ADR 0025: live mode never runs without it).
-	gateway, err := wireGateway(logger, cfg.network, nodes, dictionary, pool, breaker)
+	gateway, err := wireGateway(get, logger, cfg.network, nodes, dictionary, pool, breaker)
 	if err != nil {
 		logger.Error("cannot wire network gateway", "mode", cfg.network.mode, "err", err)
 		closeOrders()
 		return infra{}, nil, false
 	}
 	in.gateway = gateway
-	in.sites = networkSites(nodes)
+	in.sites = networkSites(get, nodes)
 
 	// Declarative stub seeding, the same shape as the fleet's
 	// PATH_CATALOGUE_FILE. This is how a stub deployment is given
 	// something to receive: the network offers no push (ADR 0001 section 5),
 	// so the alternative would be a write endpoint that exists only for
 	// testing and has no production counterpart. It refuses a live gateway.
-	if err := seedStubDemand(gateway, logger); err != nil {
+	if err := seedStubDemand(get, gateway, logger); err != nil {
 		logger.Error("cannot load stub demand", "err", err)
 		closeOrders()
 		return infra{}, nil, false
@@ -271,7 +271,7 @@ func bootInfra(ctx context.Context, logger *slog.Logger, cfg bootConfig, breaker
 	// own doc comment for what it wires. A failure here exits without any
 	// closer registered (the process is terminating regardless of any open
 	// pool/reader).
-	offers, recompute, capDone, closeCapabilityOffer, err := wireCapabilityOffer(ctx, pool, cfg.kafkaBrokers, in.translation, logger)
+	offers, recompute, capDone, closeCapabilityOffer, err := wireCapabilityOffer(get, ctx, pool, cfg.kafkaBrokers, in.translation, logger)
 	if err != nil {
 		logger.Error("cannot wire capability offer pipeline", "err", err)
 		return infra{}, nil, false

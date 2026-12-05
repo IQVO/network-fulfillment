@@ -28,7 +28,7 @@ func TestWireOrders_RetriesTheDatabaseNotJustOnce(t *testing.T) {
 	t.Setenv("MIGRATIONS_PATH", migrationsDirForTest(t))
 
 	start := time.Now()
-	_, _, _, err := wireOrders(context.Background(), quietLogger(), os.Getenv("DATABASE_URL"))
+	_, _, _, err := wireOrders(os.Getenv, context.Background(), quietLogger(), os.Getenv("DATABASE_URL"))
 	elapsed := time.Since(start)
 
 	if err == nil {
@@ -126,7 +126,7 @@ func TestWireOrders_UsesMigrationsDatabaseURLNotDatabaseURLForMigrations(t *test
 	t.Setenv("MIGRATIONS_DATABASE_URL", bogusMigrationsURL)
 	t.Setenv("MIGRATIONS_PATH", migrationsDirForTest(t))
 
-	_, _, _, err := wireOrders(context.Background(), quietLogger(), unreachableAppURL)
+	_, _, _, err := wireOrders(os.Getenv, context.Background(), quietLogger(), unreachableAppURL)
 	if err == nil {
 		t.Fatal("a malformed MIGRATIONS_DATABASE_URL must fail boot")
 	}

@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"log/slog"
+	"os"
 	"strings"
 	"testing"
 
@@ -33,8 +34,8 @@ func TestOutboxMaxAttempts(t *testing.T) {
 			t.Setenv("OUTBOX_MAX_ATTEMPTS", tt.raw)
 			var buf bytes.Buffer
 			logger := slog.New(slog.NewTextHandler(&buf, nil))
-			if got := outboxMaxAttempts(logger); got != tt.want {
-				t.Fatalf("outboxMaxAttempts(%q) = %d, want %d", tt.raw, got, tt.want)
+			if got := outboxMaxAttempts(os.Getenv, logger); got != tt.want {
+				t.Fatalf("outboxMaxAttempts(os.Getenv, %q) = %d, want %d", tt.raw, got, tt.want)
 			}
 			if warned := strings.Contains(buf.String(), "level=WARN"); warned != tt.warn {
 				t.Fatalf("warned = %v, want %v (log: %s)", warned, tt.warn, buf.String())
@@ -57,7 +58,7 @@ func TestDefaultOutboxMaxAttemptsIsTwenty(t *testing.T) {
 // There is no other mode: the relay is always built (the real-wiring ADR).
 func TestWireEventPublisher_OutboxRelayIsCapped(t *testing.T) {
 	t.Setenv("OUTBOX_MAX_ATTEMPTS", "7")
-	_, relay, closeFn := wireEventPublisher(&pgxpool.Pool{}, []string{"127.0.0.1:1"}, quietLogger())
+	_, relay, closeFn := wireEventPublisher(os.Getenv, &pgxpool.Pool{}, []string{"127.0.0.1:1"}, quietLogger())
 	defer closeFn()
 	if relay == nil {
 		t.Fatal("outbox mode built no relay")

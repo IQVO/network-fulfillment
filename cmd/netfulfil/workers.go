@@ -15,8 +15,8 @@ import (
 // runSweep drives the acknowledgement-deadline sweep on a ticker. It
 // only ever REPORTS a deadline at risk (ADR 0001 §6) — runRejectOverdue
 // below is the separate path that frees the held inventory.
-func runSweep(ctx context.Context, sweep *usecases.SweepAcknowledgementDeadlines, logger *slog.Logger) {
-	ticker := time.NewTicker(sweepInterval())
+func runSweep(get envFunc, ctx context.Context, sweep *usecases.SweepAcknowledgementDeadlines, logger *slog.Logger) {
+	ticker := time.NewTicker(sweepInterval(get))
 	defer ticker.Stop()
 	for {
 		select {
@@ -42,8 +42,8 @@ func runSweep(ctx context.Context, sweep *usecases.SweepAcknowledgementDeadlines
 // own audit trail). An unanswered order holds real inventory
 // reservations, so this is what keeps a missed SLA from quietly becoming
 // permanently unsellable stock.
-func runRejectOverdue(ctx context.Context, rejectOverdue *usecases.RejectOverdueOrders, logger *slog.Logger) {
-	ticker := time.NewTicker(sweepInterval())
+func runRejectOverdue(get envFunc, ctx context.Context, rejectOverdue *usecases.RejectOverdueOrders, logger *slog.Logger) {
+	ticker := time.NewTicker(sweepInterval(get))
 	defer ticker.Stop()
 	for {
 		select {
@@ -66,8 +66,8 @@ func runRejectOverdue(ctx context.Context, rejectOverdue *usecases.RejectOverdue
 // SWEEP_INTERVAL as the two passes above: it frees the order-management hold
 // of an order nobody decided once acknowledgeBy plus ORPHAN_HOLD_GRACE has
 // passed. A failed cancel is counted and retried on the next tick.
-func runSweepOrphanedHolds(ctx context.Context, sweep *usecases.SweepOrphanedHolds, logger *slog.Logger) {
-	ticker := time.NewTicker(sweepInterval())
+func runSweepOrphanedHolds(get envFunc, ctx context.Context, sweep *usecases.SweepOrphanedHolds, logger *slog.Logger) {
+	ticker := time.NewTicker(sweepInterval(get))
 	defer ticker.Stop()
 	for {
 		select {
@@ -92,8 +92,8 @@ func runSweepOrphanedHolds(ctx context.Context, sweep *usecases.SweepOrphanedHol
 // submission is meaningless to re-check faster than new demand can even
 // arrive, and this keeps the knob surface small rather than adding a
 // third interval env var for a v1.
-func runReconcile(ctx context.Context, reconcile *usecases.ReconcileSubmittedOrders, logger *slog.Logger) {
-	ticker := time.NewTicker(pollInterval())
+func runReconcile(get envFunc, ctx context.Context, reconcile *usecases.ReconcileSubmittedOrders, logger *slog.Logger) {
+	ticker := time.NewTicker(pollInterval(get))
 	defer ticker.Stop()
 	for {
 		select {
@@ -117,8 +117,8 @@ func runReconcile(ctx context.Context, reconcile *usecases.ReconcileSubmittedOrd
 // runReconcile: the reconcile pass is what makes such an order confirmable, so
 // there is nothing to gain by looking faster, and no new knob is added. It is
 // always on. A failed order is counted and tried again on the next tick.
-func runConfirmPending(ctx context.Context, confirmPending *usecases.ConfirmPendingShipments, logger *slog.Logger) {
-	ticker := time.NewTicker(pollInterval())
+func runConfirmPending(get envFunc, ctx context.Context, confirmPending *usecases.ConfirmPendingShipments, logger *slog.Logger) {
+	ticker := time.NewTicker(pollInterval(get))
 	defer ticker.Stop()
 	for {
 		select {
