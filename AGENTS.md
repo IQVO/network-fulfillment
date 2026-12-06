@@ -14,6 +14,8 @@ not a real retailer's SP-API) before writing network-facing code (renumbered
 from 0002, which `0002-mcp-and-analytics-data-product.md` keeps).
 ADR index: `docs/adr/README.md`. ddd-crew artifact pack: `docs/docs/ddd/`.
 
+Agent authority: every MCP tool and A2A skill declares a level (`com.warehouse/authority` _meta / `authority:L<n>` skill tag; L1 read, L2 recommend, L3 write - ADR 0038).
+
 ## Current state
 
 Built: `NetworkOrder` aggregate, ACL boundary, use cases `ReceiveNetworkDemand` /

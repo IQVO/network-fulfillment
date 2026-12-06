@@ -578,7 +578,8 @@ and `get_acknowledgement_report` (when `REPORTS_BASE_URL` is set); the
 `network-order://network-fulfillment/{networkRef}` resource; and the
 `answer_network_demand` prompt. Read-only is enforced by a fitness test
 (`mcp_read_only_test.go`): no write tool — shipment confirmation stays REST
-only. `GET /healthz` backs the probes; there is no authentication layer in
+only. Every tool declares the AS-1 authority level `L1` in its `tools/list`
+`_meta` (`com.warehouse/authority`, ADR 0038). `GET /healthz` backs the probes; there is no authentication layer in
 front of it.
 
 ### Running the A2A agent in Kubernetes
@@ -590,7 +591,8 @@ read ports as REST and MCP, with two curated skills called as a
 `SendMessage` data part `{"skill": "<id>", "arguments": {...}}`:
 `network_demand_status` (`{networkRef}` for one order, or `{state}` /
 nothing for a list; the two are exclusive) and `advertised_availability`
-(the stored capability offers, optionally `{sku, siteId}`). Read-only
+(the stored capability offers, optionally `{sku, siteId}`), both tagged
+`authority:L1` on the Agent Card (AS-1, ADR 0038). Read-only
 because the MCP charter is: no write skill (shipment confirmation stays REST
 only). Rejections come back as in-band RFC 7807 `problem`s with the REST
 classification (404 / 400 / 500). `A2A_AGENT_URL` (an absolute http(s) URL
