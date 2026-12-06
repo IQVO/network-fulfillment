@@ -578,7 +578,8 @@ and `get_acknowledgement_report` (when `REPORTS_BASE_URL` is set); the
 `network-order://network-fulfillment/{networkRef}` resource; and the
 `answer_network_demand` prompt. Read-only is enforced by a fitness test
 (`mcp_read_only_test.go`): no write tool — shipment confirmation stays REST
-only. `GET /healthz` backs the probes; there is no authentication layer in
+only. Every tool declares the AS-1 authority level `L1` in its `tools/list`
+`_meta` (`com.warehouse/authority`, ADR 0038). `GET /healthz` backs the probes; there is no authentication layer in
 front of it.
 
 ### Running the A2A agent in Kubernetes

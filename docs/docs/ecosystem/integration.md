@@ -344,7 +344,9 @@ The `web/` Module Federation remote (ADR 0010), loaded by the
 Streamable HTTP: `get_network_order`, `list_network_orders`,
 `list_capability_offers` and `get_acknowledgement_report` (only when
 `REPORTS_BASE_URL` is set). There is no write tool. Inputs, outputs and
-annotations: [mcp/tools.md](/docs/mcp/tools).
+annotations: [mcp/tools.md](/docs/mcp/tools). Every tool declares the AS-1
+authority level `L1` in its `tools/list` `_meta` (`com.warehouse/authority`,
+[ADR 0038](/docs/adr/0038-agent-authority-levels-on-every-mcp-tool-and-a2a-skill)).
 
 ## A2A skills
 
