@@ -1,5 +1,8 @@
 [
   {
+    "_meta": {
+      "com.warehouse/authority": "L1"
+    },
     "annotations": {
       "idempotentHint": false,
       "readOnlyHint": true
@@ -85,6 +88,9 @@
     }
   },
   {
+    "_meta": {
+      "com.warehouse/authority": "L1"
+    },
     "annotations": {
       "idempotentHint": false,
       "readOnlyHint": true
@@ -179,6 +185,9 @@
     }
   },
   {
+    "_meta": {
+      "com.warehouse/authority": "L1"
+    },
     "annotations": {
       "idempotentHint": false,
       "readOnlyHint": true
@@ -234,6 +243,9 @@
     }
   },
   {
+    "_meta": {
+      "com.warehouse/authority": "L1"
+    },
     "annotations": {
       "idempotentHint": false,
       "readOnlyHint": true
