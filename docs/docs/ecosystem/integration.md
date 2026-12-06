@@ -353,8 +353,10 @@ at `/.well-known/agent-card.json`) with two read-only, goal-shaped skills over t
 read ports as REST and MCP: `network_demand_status` (one order by `networkRef`, or the
 orders in a `state`) and `advertised_availability` (the stored capability offers). A2A
 carries delegation only: it is not a data-sync channel, and there is no write skill
-because the MCP charter is read-only (shipment confirmation stays REST only). See
-[ADR 0030](/docs/adr/0030-a2a-inbound-adapter).
+because the MCP charter is read-only (shipment confirmation stays REST only). Both skills
+declare the AS-1 authority level L1 as the Agent Card tag `authority:L1` (they read stored
+state and compute nothing). See [ADR 0030](/docs/adr/0030-a2a-inbound-adapter) and
+[ADR 0038](/docs/adr/0038-agent-authority-levels-on-every-mcp-tool-and-a2a-skill).
 
 ## Edges that do not exist
 

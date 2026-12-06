@@ -590,7 +590,8 @@ read ports as REST and MCP, with two curated skills called as a
 `SendMessage` data part `{"skill": "<id>", "arguments": {...}}`:
 `network_demand_status` (`{networkRef}` for one order, or `{state}` /
 nothing for a list; the two are exclusive) and `advertised_availability`
-(the stored capability offers, optionally `{sku, siteId}`). Read-only
+(the stored capability offers, optionally `{sku, siteId}`), both tagged
+`authority:L1` on the Agent Card (AS-1, ADR 0038). Read-only
 because the MCP charter is: no write skill (shipment confirmation stays REST
 only). Rejections come back as in-band RFC 7807 `problem`s with the REST
 classification (404 / 400 / 500). `A2A_AGENT_URL` (an absolute http(s) URL
