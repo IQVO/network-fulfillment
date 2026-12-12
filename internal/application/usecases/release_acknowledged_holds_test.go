@@ -294,3 +294,85 @@ func TestReleaseAcknowledgedHolds_ListFailureIsReturned(t *testing.T) {
 		t.Fatalf("err = %v, want errBoom", err)
 	}
 }
+
+// stuckPlanner fails the release of the ids in stuck on every attempt (a
+// per-order refusal such as promise-date-not-set or insufficient-stock, or a
+// FINAL one the pass does not treat as terminal) and releases every other id.
+type stuckPlanner struct {
+	releasePlanner
+	stuck map[shared.LocalOrderId]bool
+}
+
+func (p *stuckPlanner) ReleaseHeldOrder(_ context.Context, id shared.LocalOrderId) error {
+	p.released = append(p.released, id)
+	if p.stuck[id] {
+		return errors.New("409 promise-date-not-set: released, a retry under the same key may pass")
+	}
+	return nil
+}
+
+// A hold whose release fails on every attempt must not keep the head of the
+// list: with Limit=1 and one stuck older hold, a newer releasable hold is still
+// released within a few passes.
+func TestReleaseAcknowledgedHolds_AStuckOlderHoldDoesNotStarveNewerOnes(t *testing.T) {
+	f := newReleaseFx()
+	pl := &stuckPlanner{stuck: map[shared.LocalOrderId]bool{"ord-old": true}}
+	f.seed(t, "po-old", networkorder.StateAcknowledged, "ord-old", now().Add(-2*time.Hour))
+	f.seed(t, "po-new", networkorder.StateAcknowledged, "ord-new", now())
+	uc := f.uc(1)
+	uc.Planner = pl
+	for i := 0; i < 10; i++ {
+		if _, err := uc.Execute(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := f.outcome(t, "po-new"); got != networkorder.HoldReleased {
+		t.Fatalf("after 10 passes po-new outcome=%q attempts=%v: a stuck older hold starves every newer one", got, pl.released)
+	}
+	if got := f.outcome(t, "po-old"); got != "" {
+		t.Fatalf("po-old outcome=%q, want still open", got)
+	}
+}
+
+// Two writers (replicas, or the reconcile and the pass) release the same hold:
+// the one that finds it already settled on its fresh load recorded nothing, so
+// it counts nothing as released.
+func TestReleaseAcknowledgedHolds_AHoldAnotherWriterSettledIsNotCountedReleased(t *testing.T) {
+	f := newReleaseFx()
+	f.seed(t, "po-1", networkorder.StateAcknowledged, "ord-1", now())
+	// The second writer listed it before the first settled: its own,
+	// independently loaded copy.
+	l := shared.LocalOrderId("ord-1")
+	stale := []*networkorder.NetworkOrder{networkorder.Rehydrate("po-1", "site-1", now().Add(48*time.Hour), now(), now().Add(-networkorder.AcknowledgementWindow),
+		[]networkorder.Line{mustLine(t)}, networkorder.StateAcknowledged, &l)}
+	if _, err := f.uc(10).Execute(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	second := f.uc(10)
+	second.Orders = staleListRepo{f.orders, stale}
+	res, err := second.Execute(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, o := range f.metrics.outcomes {
+		if o == contract.HoldReleaseReleased {
+			n++
+		}
+	}
+	if n != 1 || res.Released != 0 || res.Failed != 0 || res.Terminal != 0 {
+		t.Fatalf("released counted %d times (second writer's result %+v) for one settled hold", n, res)
+	}
+	if got := f.outcome(t, "po-1"); got != networkorder.HoldReleased {
+		t.Fatalf("outcome = %q, want RELEASED", got)
+	}
+}
+
+type staleListRepo struct {
+	*memory.NetworkOrderRepo
+	stale []*networkorder.NetworkOrder
+}
+
+func (r staleListRepo) ListUnreleasedHolds(context.Context, int) ([]*networkorder.NetworkOrder, error) {
+	return r.stale, nil
+}
