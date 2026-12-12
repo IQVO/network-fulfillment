@@ -12,6 +12,11 @@ import (
 // is not set.
 const DefaultHoldReleaseBatch = 100
 
+// MaxHoldReleaseBatch is the largest cap HOLD_RELEASE_BATCH may set: the cap
+// is what keeps the release burst off the breaker shared with every other
+// order-management call, so an operator cannot lift it off entirely.
+const MaxHoldReleaseBatch = 1000
+
 // ReleaseAcknowledgedHolds retries the release of every committed order's hold
 // that is still open (ADR 0039, amending ADR 0024).
 //

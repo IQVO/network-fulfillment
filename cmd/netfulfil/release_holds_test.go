@@ -19,6 +19,8 @@ func TestHoldReleaseBatch(t *testing.T) {
 	}{
 		{"unset uses the documented default", "", usecases.DefaultHoldReleaseBatch, false},
 		{"explicit cap", "25", 25, false},
+		{"the documented maximum is kept", "1000", usecases.MaxHoldReleaseBatch, false},
+		{"above the maximum is clamped and warns", "100000", usecases.MaxHoldReleaseBatch, true},
 		{"negative falls back and warns", "-1", usecases.DefaultHoldReleaseBatch, true},
 		{"garbage falls back and warns", "lots", usecases.DefaultHoldReleaseBatch, true},
 	}

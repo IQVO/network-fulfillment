@@ -15,9 +15,16 @@ import (
 // holdReleaseBatch parses HOLD_RELEASE_BATCH (ADR 0039): the most holds one
 // pass of ReleaseAcknowledgedHolds releases. Unset, negative or malformed
 // yields usecases.DefaultHoldReleaseBatch (the last two with a warning); 0
-// also means the default, the use case's own reading of it.
+// also means the default, the use case's own reading of it. A value above
+// usecases.MaxHoldReleaseBatch is clamped to it with a warning.
 func holdReleaseBatch(get envFunc, logger *slog.Logger) int {
-	return envInt(get, logger, "HOLD_RELEASE_BATCH", usecases.DefaultHoldReleaseBatch)
+	n := envInt(get, logger, "HOLD_RELEASE_BATCH", usecases.DefaultHoldReleaseBatch)
+	if n > usecases.MaxHoldReleaseBatch {
+		logger.Warn("HOLD_RELEASE_BATCH above the maximum; clamped",
+			"value", n, "max", usecases.MaxHoldReleaseBatch)
+		return usecases.MaxHoldReleaseBatch
+	}
+	return n
 }
 
 // wireReleaseHolds builds the pass that retries the release of a committed

@@ -190,7 +190,8 @@ config:
   # released again on the POLL_INTERVAL ticker, at most this many per pass
   # (HOLD_RELEASE_BATCH). The first pass after the upgrade finds every older
   # committed row; the cap keeps that burst off the breaker shared with every
-  # other order-management call. 100 is the binary's default.
+  # other order-management call. 100 is the binary's default; values above
+  # 1000 are clamped to 1000 (with a WARN) so the cap cannot be lifted off.
   holdReleaseBatch: 100
 
   # How often the network is polled. Inbound is a poll and nothing else
