@@ -354,14 +354,13 @@ func TestReleaseAcknowledgedHolds_AHoldAnotherWriterSettledIsNotCountedReleased(
 	if err != nil {
 		t.Fatal(err)
 	}
-	n := 0
-	for _, o := range f.metrics.outcomes {
-		if o == contract.HoldReleaseReleased {
-			n++
-		}
+	// Exactly one sample, the first writer's: the second writer recorded
+	// nothing, so it emits no sample under any outcome label.
+	if len(f.metrics.outcomes) != 1 || f.metrics.outcomes[0] != contract.HoldReleaseReleased {
+		t.Fatalf("counter samples = %v, want exactly [released] for one settled hold", f.metrics.outcomes)
 	}
-	if n != 1 || res.Released != 0 || res.Failed != 0 || res.Terminal != 0 {
-		t.Fatalf("released counted %d times (second writer's result %+v) for one settled hold", n, res)
+	if res.Released != 0 || res.Failed != 0 || res.Terminal != 0 {
+		t.Fatalf("second writer's result %+v, want nothing counted", res)
 	}
 	if got := f.outcome(t, "po-1"); got != networkorder.HoldReleased {
 		t.Fatalf("outcome = %q, want RELEASED", got)
