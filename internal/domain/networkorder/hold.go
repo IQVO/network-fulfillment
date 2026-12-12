@@ -14,7 +14,7 @@ import (
 
 // HoldOutcome says how an order-management hold ended, as far as THIS context
 // has confirmed it. The zero value means the hold is open: raised, and neither
-// a cancel nor a found-released has been confirmed.
+// a cancel, a release nor a found-released has been confirmed.
 type HoldOutcome string
 
 const (
@@ -26,6 +26,11 @@ const (
 	// order was already released (its BR6). Someone committed it to the
 	// floor, so it is not an orphan and is never retried.
 	HoldAlreadyReleased HoldOutcome = "ALREADY_RELEASED"
+
+	// HoldReleased: this context committed the order (ACKNOWLEDGED) and
+	// order-management confirmed the release with a 2xx. The hold is on the
+	// floor and is never released again.
+	HoldReleased HoldOutcome = "RELEASED"
 )
 
 var (
@@ -47,6 +52,9 @@ func ParseHoldOutcome(value string) (HoldOutcome, error) {
 	}
 	if value == string(HoldAlreadyReleased) {
 		return HoldAlreadyReleased, nil
+	}
+	if value == string(HoldReleased) {
+		return HoldReleased, nil
 	}
 	return "", ErrUnknownHoldOutcome
 }
@@ -118,6 +126,19 @@ func (o *NetworkOrder) HoldOrphaned(now time.Time, grace time.Duration) bool {
 		return false
 	}
 	return now.After(o.acknowledgeBy.Add(grace))
+}
+
+// ReleasePending reports whether the hold of a committed order still has to be
+// released: it is recorded, has no outcome, and the order is ACKNOWLEDGED or
+// CONFIRMED. The release that follows the acknowledgement can fail after the
+// order is already saved ACKNOWLEDGED; this is what lets a later pass find it.
+// HoldOrphaned never selects these orders, so a committed hold is released,
+// never cancelled.
+func (o *NetworkOrder) ReleasePending() bool {
+	if !o.HoldOpen() {
+		return false
+	}
+	return o.state == StateAcknowledged || o.state == StateConfirmed
 }
 
 // CommittedLocalOrderId is the local order the READ surfaces (REST, MCP) may

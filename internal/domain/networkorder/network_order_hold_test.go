@@ -106,13 +106,13 @@ func TestSettleHold_RecordsTheOutcomeOnce(t *testing.T) {
 }
 
 func TestParseHoldOutcome(t *testing.T) {
-	for _, ok := range []HoldOutcome{HoldCancelled, HoldAlreadyReleased} {
+	for _, ok := range []HoldOutcome{HoldCancelled, HoldAlreadyReleased, HoldReleased} {
 		got, err := ParseHoldOutcome(string(ok))
 		if err != nil || got != ok {
 			t.Fatalf("ParseHoldOutcome(%q) = %q, %v", ok, got, err)
 		}
 	}
-	for _, bad := range []string{"", "cancelled", " CANCELLED", "RELEASED"} {
+	for _, bad := range []string{"", "cancelled", " CANCELLED", "released", "RELEASED "} {
 		if _, err := ParseHoldOutcome(bad); !errors.Is(err, ErrUnknownHoldOutcome) {
 			t.Fatalf("ParseHoldOutcome(%q): err = %v, want ErrUnknownHoldOutcome", bad, err)
 		}
@@ -175,5 +175,50 @@ func TestRestoreHold_RoundTrips(t *testing.T) {
 	o.RestoreHold(HoldAlreadyReleased, at)
 	if o.HoldOutcome() != HoldAlreadyReleased || !o.HoldSettledAt().Equal(at) {
 		t.Fatalf("outcome/at = %q/%v, want ALREADY_RELEASED/%v", o.HoldOutcome(), o.HoldSettledAt(), at)
+	}
+}
+
+// TestReleasePending pins the predicate of the release pass: the hold is
+// recorded, has no outcome, and the order is committed (ACKNOWLEDGED or
+// CONFIRMED). The orphan predicate never selects these, so a committed hold is
+// released, never cancelled.
+func TestReleasePending(t *testing.T) {
+	cases := []struct {
+		name    string
+		state   State
+		id      string
+		outcome HoldOutcome
+		want    bool
+	}{
+		{"ACKNOWLEDGED, hold open", StateAcknowledged, "ord-1", "", true},
+		{"CONFIRMED, hold open", StateConfirmed, "ord-1", "", true},
+		{"ACKNOWLEDGED, already released", StateAcknowledged, "ord-1", HoldReleased, false},
+		{"CONFIRMED, found already released", StateConfirmed, "ord-1", HoldAlreadyReleased, false},
+		{"ACKNOWLEDGED, no hold recorded", StateAcknowledged, "", "", false},
+		{"NEW is not committed", StateNew, "ord-1", "", false},
+		{"SUBMITTED is awaiting the network", StateSubmitted, "ord-1", "", false},
+		{"REJECTED is never released", StateRejected, "ord-1", "", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			o := holdOrder(t, tc.state, tc.id, tc.outcome)
+			if got := o.ReleasePending(); got != tc.want {
+				t.Fatalf("ReleasePending = %v, want %v", got, tc.want)
+			}
+			if tc.want && o.HoldOrphaned(o.AcknowledgeBy().Add(1000*time.Hour), 0) {
+				t.Fatal("a hold pending release must never read as orphaned")
+			}
+		})
+	}
+}
+
+func TestSettleHold_Released(t *testing.T) {
+	at := testNow().Add(2 * time.Hour)
+	o := holdOrder(t, StateAcknowledged, "ord-1", "")
+	if err := o.SettleHold(HoldReleased, at); err != nil {
+		t.Fatalf("SettleHold(RELEASED): %v", err)
+	}
+	if o.HoldOutcome() != HoldReleased || !o.HoldSettledAt().Equal(at) || o.HoldOpen() {
+		t.Fatalf("outcome/at/open = %q/%v/%v, want RELEASED/%v/false", o.HoldOutcome(), o.HoldSettledAt(), o.HoldOpen(), at)
 	}
 }
