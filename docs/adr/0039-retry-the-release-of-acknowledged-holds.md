@@ -12,9 +12,10 @@ description: "ADR 0039 (amends ADR 0024 P7): the hold outcome gains RELEASED; Re
 ## Status
 
 **Accepted** (2026-12-12). Amends [ADR 0024](./0024-orphaned-order-management-hold-sweep.md) P7
-("a refused release is not retried") and builds on
-[ADR 0037](./0037-retry-the-refusals-the-callees-release.md) (the release keeps the key
-`netful-release-<localOrderId>`). No new event, no REST, MCP or A2A change.
+("a refused release is not retried") and [ADR 0037](./0037-retry-the-refusals-the-callees-release.md)
+§5 ("order-management release: classified, not retried") together with its "an unknown refusal never
+loops" row for the release. The release keeps the key `netful-release-<localOrderId>`. No new event,
+no REST, MCP or A2A change.
 
 ## Context
 
@@ -40,10 +41,14 @@ operator to release it by hand.
    hold. A 2xx records `RELEASED`. Any failure is logged at WARN and counted; the order stays
    `ACKNOWLEDGED` with its hold open. The acknowledgement is never undone.
 3. **A release pass.** `ReleaseAcknowledgedHolds` runs on its own `POLL_INTERVAL` ticker, always on.
-   It lists `ListUnreleasedHolds` (oldest `acknowledgeBy` first) and releases at most
-   `HOLD_RELEASE_BATCH` holds per pass (default `100`; the first pass after the upgrade sees every
+   It lists `ListUnreleasedHolds` and releases at most `HOLD_RELEASE_BATCH` holds per pass
+   (default `100`, clamped to at most `1000` with a WARN; the first pass after the upgrade sees every
    older committed row, and the cap keeps that burst off the breaker shared with the other
-   order-management calls). Both callers use the same release, so the same `Idempotency-Key`
+   order-management calls). Candidates are ordered by `hold_release_attempted_at NULLS FIRST`, then
+   `acknowledgeBy`, then the ref: every failed attempt stamps `hold_release_attempted_at` on the
+   order (a fresh load and a version-retried save, like the settle), so a hold refused on every
+   attempt moves to the back of the list and cannot starve the newer ones once there are
+   `HOLD_RELEASE_BATCH` of them. Both callers use the same release, so the same `Idempotency-Key`
    `netful-release-<localOrderId>` replays the first answer.
 4. **order-management's answer decides:**
 
@@ -56,9 +61,17 @@ operator to release it by hand.
 
    Only the problem slug makes an answer terminal: a 404 without a problem document may be a proxy.
    A terminal answer is logged at ERROR: it needs a human in order-management.
-5. **Migration `0016`.** Widens the `hold_outcome_vocabulary` CHECK with `RELEASED` and adds the
-   partial index `network_orders_unreleased_holds` on `acknowledge_by` for the pass's candidates. The
-   down migration drops the index, maps `RELEASED` back to NULL and restores the old CHECK.
+
+   This retries more than ADR 0037 §5 did. `FINAL`-class refusals other than `order-not-found`
+   (for example `empty-order-id` or an `idempotency-key-*` slug) and a 4xx without a problem slug
+   are not terminal here: they are retried on every pass, logged at WARN with the `RefusalError`
+   text (which already says "final"). There is no outcome to record for them, and a committed hold
+   must never be cancelled, so retrying, rotated to the back of the list, is the only safe answer.
+5. **Migration `0016`.** Widens the `hold_outcome_vocabulary` CHECK with `RELEASED`, adds the
+   nullable `hold_release_attempted_at` column, and adds the partial index
+   `network_orders_unreleased_holds` on `(hold_release_attempted_at NULLS FIRST, acknowledge_by,
+   network_ref)` for the pass's candidates. The down migration drops the index and the column, maps
+   `RELEASED` back to NULL and restores the old CHECK.
 6. **Metric.** Counter `network_fulfillment.held_orders.released{outcome}` with `released`, `failed`
    and `terminal`, from both the reconciliation and the pass.
 
@@ -66,9 +79,15 @@ operator to release it by hand.
 
 - A failed release now heals on its own within one `POLL_INTERVAL` of order-management answering.
 - On the first deploy every committed order that predates migration `0016` has no outcome, so the pass
-  releases them again, `HOLD_RELEASE_BATCH` at a time. order-management replays the stored answer for
-  a key it has seen and answers `order-not-found` or `order-not-held` for one it cannot release;
-  both are recorded and never retried.
+  releases them again, `HOLD_RELEASE_BATCH` at a time. Inside order-management's 24 h
+  `IDEMPOTENCY_KEY_TTL` it replays the stored answer for a key it has seen. Older rows are not
+  replays but fresh executions: an old held order whose release really was lost is released to the
+  floor now, possibly long after the network's ship-by. That is safe (order-management answers 200
+  for an order already released or cancelled, with no allocated lines, and `order-not-found` for a
+  purged one, recorded and never retried) but an operator should preview the backlog before the
+  upgrade; the runbook has the query.
 - The orphaned-hold sweep still never touches a committed order; nothing here cancels a hold.
 - Two replicas may release the same hold in one pass; the shared key makes the second a replay, and
-  the outcome is written once (a fresh load skips an already-settled hold).
+  the outcome is written once (a fresh load skips an already-settled hold). The writer that finds the
+  hold already settled recorded nothing and counts nothing, so the `released` counter is not
+  inflated by replicas.

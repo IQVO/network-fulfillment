@@ -170,14 +170,18 @@ answered order.
 committed order's hold (ADR 0039), every `POLL_INTERVAL`.
 
 - **Input**: none; it lists `ListUnreleasedHolds(HOLD_RELEASE_BATCH)` (state
-  `ACKNOWLEDGED` or `CONFIRMED`, a recorded hold id, no hold outcome, oldest
-  `acknowledgeBy` first; default 100 per pass).
+  `ACKNOWLEDGED` or `CONFIRMED`, a recorded hold id, no hold outcome; never
+  attempted first, then the least recently failed, then oldest
+  `acknowledgeBy`; default 100 per pass, at most 1000).
 - **Flow**: `POST /orders/{localOrderId}/releases` with the key
   `netful-release-<localOrderId>`, then the outcome on a fresh load:
   - 2xx: `RELEASED`;
   - `order-not-found`: `CANCELLED`, ERROR log, never retried;
   - `order-not-held`: `ALREADY_RELEASED`, ERROR log, never retried;
-  - anything else: nothing recorded, WARN, the next pass retries.
+  - anything else: no outcome, `hold_release_attempted_at` stamped (so the
+    hold moves to the back of the next pass), WARN, the next pass retries;
+  - already settled by another writer on the fresh load: nothing recorded,
+    nothing counted.
 - **Invariants**: never cancels a hold and never changes the order's state.
 - **Events**: none. Counter `network_fulfillment.held_orders.released{outcome}`
   (`released`, `failed`, `terminal`).

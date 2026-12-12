@@ -305,7 +305,7 @@ for the same `networkRef` may already have been delivered.
 | --- | --- | --- |
 | Poller | immediately at start, then every `POLL_INTERVAL` | `PollDemand(since)` on the gateway, then `ReceiveNetworkDemand` per unit. The watermark advances only after a pass with no failure. The watermark is kept in the process and starts at zero, so every boot re-reads what the network still lists. In live mode each poll first converges the sites onto network nodes (see [the live adapter](#the-live-retail-network-adapter)). |
 | `ReconcileSubmittedOrders` | every `POLL_INTERVAL` (first run after one interval) | settles every `SUBMITTED` order from the gateway's submission status. In live mode that is the network's transaction record, and an answer whose call never got through is sent again from the stored body. |
-| `ReleaseAcknowledgedHolds` | every `POLL_INTERVAL`, own ticker, always on | releases the order-management hold of each `ACKNOWLEDGED` or `CONFIRMED` order whose release was never confirmed (no `hold_outcome`), at most `HOLD_RELEASE_BATCH` (default `100`) per pass, oldest `acknowledgeBy` first, and records `RELEASED` (ADR 0039). `order-not-found`/`order-not-held` are recorded and never retried; any other failure is retried next pass. Never cancels a hold. Logs `held orders released` (Info) when it released, failed or settled any; counter `network_fulfillment.held_orders.released{outcome}`. |
+| `ReleaseAcknowledgedHolds` | every `POLL_INTERVAL`, own ticker, always on | releases the order-management hold of each `ACKNOWLEDGED` or `CONFIRMED` order whose release was never confirmed (no `hold_outcome`), at most `HOLD_RELEASE_BATCH` (default `100`, at most `1000`) per pass, never-attempted first, then the least recently failed, then oldest `acknowledgeBy`, and records `RELEASED` (ADR 0039). `order-not-found`/`order-not-held` are recorded and never retried; any other failure is retried next pass. Never cancels a hold. Logs `held orders released` (Info) when it released, failed or settled any; counter `network_fulfillment.held_orders.released{outcome}`. |
 | `SweepAcknowledgementDeadlines` | every `SWEEP_INTERVAL` | publishes `AcknowledgementDeadlineAtRisk` for every overdue `NEW` order, on every pass while it stays overdue. |
 | `RejectOverdueOrders` | every `SWEEP_INTERVAL`, own ticker | cancels the order-management hold (if one is recorded and still open) and rejects each overdue `NEW` order with `ACKNOWLEDGEMENT_DEADLINE_MISSED`. |
 | `SweepOrphanedHolds` | every `SWEEP_INTERVAL`, own ticker, unless `ORPHAN_HOLD_SWEEP_ENABLED=false` | the backstop for `RejectOverdueOrders` (ADR 0024): cancels the order-management hold of a `NEW` or `REJECTED` order that nobody decided, once `now > acknowledgeBy + ORPHAN_HOLD_GRACE`, records the outcome and publishes `OrphanedHoldCancelled`. Never changes the order's state. See [A held order is stuck in order-management](#a-held-order-is-stuck-in-order-management). |
@@ -316,6 +316,26 @@ for the same `networkRef` may already have been delivered.
 | `ShipmentConfirmed` consumer | continuous, every mode | confirms the network orders of a departed load through `ConfirmNetworkOrderShipment` (ADR 0014 addendum). See [Dead letters](#dead-letters). |
 | `IntakeInboundShipments`, `ReturnInboundReceipts` | live mode only: at once, then every `INBOUND_INTAKE_INTERVAL` (default `30s`) | register polled seller shipments as ASNs and report closed receipts to the network (ADR 0028). See [the inbound loop](#the-inbound-loop-adr-0028). |
 | Outbox relay | continuous | see above. |
+
+**Before upgrading to migration `0016` (ADR 0039)**, preview the release pass's first backlog:
+every committed order with a recorded hold and no outcome is released again,
+`HOLD_RELEASE_BATCH` per `POLL_INTERVAL`. Rows older than order-management's 24 h
+`IDEMPOTENCY_KEY_TTL` are fresh releases, not replays: a held order whose release was really
+lost goes to the floor now, possibly after the network's ship-by.
+
+```sql
+SELECT count(*) AS backlog,
+       count(*) FILTER (WHERE acknowledge_by < now() - interval '24 hours') AS older_than_key_ttl,
+       min(acknowledge_by) AS oldest
+FROM network_orders
+WHERE local_order_id IS NOT NULL
+  AND hold_outcome IS NULL
+  AND state IN ('ACKNOWLEDGED', 'CONFIRMED');
+```
+
+After the upgrade the same query shows what is still open; a hold whose
+`hold_release_attempted_at` keeps moving is one order-management refuses on every attempt (see the
+WARN `held order release failed` for its slug).
 
 Use-case details: [ddd/use-cases.md](/docs/ddd/use-cases).
 
