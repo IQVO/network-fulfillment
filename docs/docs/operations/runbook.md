@@ -35,7 +35,7 @@ assume the release name `network-fulfillment`, which is what
 All HPA blocks default to `enabled: false`. When one is enabled, the matching
 Deployment omits `replicas:` so the HPA owns it.
 
-### In the local kind cluster
+### In the local k3s cluster
 
 `warehouse-infra` deploys this chart from `terraform/network-fulfillment.tf`
 (not from `local.services`) through an ArgoCD Application. As read from that
@@ -67,7 +67,7 @@ On push to `main`, CI's `docker-publish` job pushes
 `ghcr.io/iqvo/network-fulfillment`, signs it keylessly with cosign and attests
 an SPDX SBOM. `release` then bumps semver from the latest `vX.Y.Z` tag,
 re-tags the image, pushes the chart to `oci://ghcr.io/iqvo`, and cuts the git
-tag and a GitHub Release with the chart `.tgz`. The kind cluster does not use
+tag and a GitHub Release with the chart `.tgz`. The k3s cluster does not use
 those images: `warehouse-infra` builds `warehouse/network-fulfillment:local-<hash>`
 from the sibling checkout and loads it into kind.
 
@@ -159,7 +159,7 @@ consumer first.
 - Use `MIGRATIONS_DATABASE_URL` whenever `DATABASE_URL` goes through
   PgBouncer. `golang-migrate` takes a session-level `pg_advisory_lock`, which
   does not work in PgBouncer's transaction-pooling mode, and concurrent
-  replicas then crash-loop (ADR 0007). In the kind cluster the Secret carries
+  replicas then crash-loop (ADR 0007). In the k3s cluster the Secret carries
   both keys.
 - Migration `0005_hold_outcome` is additive for data (two nullable columns,
   new CHECKs, a partial index) and **drops** the `local_order_requires_answer`
@@ -181,7 +181,7 @@ consumer first.
 ## Kafka
 
 One broker for the whole platform (in-cluster Bitnami; `localhost:9092` from
-the host through the kind cluster's external access). Every message is a
+the host through the k3s cluster's external access). Every message is a
 CloudEvents 1.0 structured-mode event with header
 `content-type: application/cloudevents+json; charset=UTF-8` (ADR 0008).
 
@@ -407,7 +407,7 @@ kubectl -n <apps namespace> rollout restart deployment/network-fulfillment
 ### Rotate database credentials
 
 The chart reads `DATABASE_URL` / `MIGRATIONS_DATABASE_URL` from
-`database.existingSecret` (`network-fulfillment-db` in kind) and
+`database.existingSecret` (`network-fulfillment-db` in k3s) and
 `ANALYTICS_DATABASE_URL` from `analytics.database.existingSecret`. Update the
 Secret, then `kubectl rollout restart` the api and mcp Deployments (OLTP) or
 the projector and reports Deployments (analytics). The `checksum/secret`
@@ -470,7 +470,7 @@ exists, and `SweepOrphanedHolds` cancels the ones nobody decided.
    `hold_outcome`, `state` is `NEW` or `REJECTED`, and `now` is strictly after
    `acknowledgeBy + ORPHAN_HOLD_GRACE` (default `1h`). So an orphan is freed
    within `ORPHAN_HOLD_GRACE + SWEEP_INTERVAL` after the window closes
-   (with the kind overlay's `sweepInterval = "5m"` and the default grace,
+   (with the k3s overlay's `sweepInterval = "5m"` and the default grace,
    about 1 h 5 min).
 3. It calls `DELETE /orders/{id}` and records the answer in `hold_outcome`
    (with `hold_settled_at`), so the next pass finds nothing:
@@ -589,7 +589,7 @@ the delay, set `ORPHAN_HOLD_GRACE` (a Go duration, `0` = none).
 
 `NETWORK_MODE=live` ([ADR 0026](/docs/adr/0026-live-retail-network-adapter-demand-loop))
 makes the gateway call the retail network's Vendor API. The chart's default, the
-kind cluster and every e2e run stay `stub`; the flip to `live` in an environment
+k3s cluster and every e2e run stay `stub`; the flip to `live` in an environment
 is a values change (`config.networkMode`, `config.networkBaseUrl`,
 `config.networkVendorId`, optionally `networkNodes.nodes`) and the render refuses
 it without the first three. There is no credential and no timeout variable.

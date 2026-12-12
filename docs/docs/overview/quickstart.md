@@ -7,7 +7,7 @@ sidebar_label: Quickstart
 # Quickstart
 
 Build, test and run network-fulfillment on a laptop, then reach it in the
-local kind cluster. Every command here was taken from the `Makefile`, the
+local k3s cluster. Every command here was taken from the `Makefile`, the
 `main.go` files and `web/` on `develop`.
 
 ## Prerequisites
@@ -50,7 +50,7 @@ Postgres and Kafka are the only runtime (ADR 0025): `DATABASE_URL` and
 docker compose up -d --wait
 ```
 
-The kind cluster owns `localhost:9092`; if it is running, start the broker on
+The k3s cluster owns `localhost:9092`; if it is running, start the broker on
 another port with `KAFKA_HOST_PORT=19092 docker compose up -d --wait` and use
 `KAFKA_BROKERS=localhost:19092` below. Stop with `docker compose down -v`.
 
@@ -146,7 +146,7 @@ error too; there is no in-memory fallback.
 
 ## Add Kafka
 
-The compose broker (or the kind cluster's, at `localhost:9092`) is the one
+The compose broker (or the k3s cluster's, at `localhost:9092`) is the one
 `KAFKA_BROKERS` points at. Every event goes through the `outbox_events` table
 and the relay to `warehouse.network-fulfillment.events` and
 `warehouse.network-fulfillment.analytics`.
@@ -192,10 +192,10 @@ npm run dev        # vite on :5188, calls the API at http://localhost:8088
 `CORS_ALLOWED_ORIGINS` already allows `http://localhost:5188` and
 `http://localhost:5173` by default.
 
-## In the kind cluster
+## In the k3s cluster
 
 `warehouse-infra` deploys the chart (see the
-[runbook](/docs/operations/runbook#in-the-local-kind-cluster)). Through Kong:
+[runbook](/docs/operations/runbook#in-the-local-k3s-cluster)). Through Kong:
 
 ```bash
 curl -s http://localhost:8000/api/network-fulfillment/inbound-status
