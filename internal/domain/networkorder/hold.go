@@ -42,6 +42,10 @@ var (
 
 	// ErrHoldAlreadySettled rejects a second outcome: the first one stands.
 	ErrHoldAlreadySettled = errors.New("the order-management hold is already settled")
+
+	// ErrHoldNotPendingRelease rejects noting a failed release on an order
+	// whose hold is not pending release (see ReleasePending).
+	ErrHoldNotPendingRelease = errors.New("the order-management hold is not pending release")
 )
 
 // ParseHoldOutcome validates a persisted outcome string. Matching is exact,
@@ -156,6 +160,29 @@ func (o *NetworkOrder) CommittedLocalOrderId() *shared.LocalOrderId {
 	}
 	id := *o.localOrderId
 	return &id
+}
+
+// HoldReleaseAttemptedAt is when the last failed release of this order's hold
+// was recorded, or the zero time when none failed yet.
+func (o *NetworkOrder) HoldReleaseAttemptedAt() time.Time { return o.holdReleaseAttemptedAt }
+
+// NoteFailedRelease records that a release of the hold failed at the given
+// instant. The release pass takes the holds never attempted first, then the
+// least recently attempted, so a hold that fails on every attempt moves to the
+// back instead of keeping the head of the list. Only a hold still pending
+// release can note one: a settled hold has nothing left to retry.
+func (o *NetworkOrder) NoteFailedRelease(at time.Time) error {
+	if !o.ReleasePending() {
+		return ErrHoldNotPendingRelease
+	}
+	o.holdReleaseAttemptedAt = at
+	return nil
+}
+
+// RestoreHoldReleaseAttempt rebuilds the persisted instant of the last failed
+// release. Only a repository should call it.
+func (o *NetworkOrder) RestoreHoldReleaseAttempt(at time.Time) {
+	o.holdReleaseAttemptedAt = at
 }
 
 // RestoreHold rebuilds a persisted hold outcome. Only a repository should

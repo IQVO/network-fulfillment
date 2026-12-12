@@ -9,6 +9,7 @@ import (
 	"context"
 	"sort"
 	"sync"
+	"time"
 
 	"github.com/claudioed/network-fulfillment/internal/domain/capabilityoffer"
 	"github.com/claudioed/network-fulfillment/internal/domain/networkorder"
@@ -152,8 +153,9 @@ func (r *NetworkOrderRepo) ListOpenHolds(_ context.Context) ([]*networkorder.Net
 }
 
 // ListUnreleasedHolds returns up to limit committed orders (ACKNOWLEDGED or
-// CONFIRMED) whose hold is open, oldest acknowledgement deadline first, ties
-// by ref. It matches the Postgres query's narrowing and ORDER BY.
+// CONFIRMED) whose hold is open: never attempted first, then the least
+// recently failed, then the oldest acknowledgement deadline, ties by ref. It
+// matches the Postgres query's narrowing and ORDER BY.
 func (r *NetworkOrderRepo) ListUnreleasedHolds(_ context.Context, limit int) ([]*networkorder.NetworkOrder, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
@@ -164,7 +166,19 @@ func (r *NetworkOrderRepo) ListUnreleasedHolds(_ context.Context, limit int) ([]
 		}
 	}
 	sortByDeadline(out)
+	sort.SliceStable(out, func(i, j int) bool {
+		return releaseAttemptBefore(out[i].HoldReleaseAttemptedAt(), out[j].HoldReleaseAttemptedAt())
+	})
 	return out[:min(len(out), max(limit, 0))], nil
+}
+
+// releaseAttemptBefore orders hold_release_attempted_at NULLS FIRST: a zero
+// instant (never attempted) before any attempt, then the oldest attempt.
+func releaseAttemptBefore(a, b time.Time) bool {
+	if a.IsZero() || b.IsZero() {
+		return a.IsZero() && !b.IsZero()
+	}
+	return a.Before(b)
 }
 
 // sortByDeadline orders by acknowledgeBy, ties by network ref.

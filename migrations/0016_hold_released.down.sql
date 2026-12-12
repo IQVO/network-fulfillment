@@ -3,6 +3,7 @@
 -- read as releases still to do again; nothing in the old schema selects them,
 -- and order-management's release is idempotent if a newer binary returns.
 DROP INDEX IF EXISTS network_orders_unreleased_holds;
+ALTER TABLE network_orders DROP COLUMN IF EXISTS hold_release_attempted_at;
 
 UPDATE network_orders SET hold_outcome = NULL, hold_settled_at = NULL WHERE hold_outcome = 'RELEASED';
 

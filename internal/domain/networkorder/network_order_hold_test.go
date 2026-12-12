@@ -212,6 +212,52 @@ func TestReleasePending(t *testing.T) {
 	}
 }
 
+// TestNoteFailedRelease: only a hold pending release notes a failed attempt,
+// and the instant it notes is the one read back.
+func TestNoteFailedRelease(t *testing.T) {
+	at := testNow().Add(3 * time.Hour)
+	o := holdOrder(t, StateAcknowledged, "ord-1", "")
+	if !o.HoldReleaseAttemptedAt().IsZero() {
+		t.Fatalf("attempted at = %v before any attempt, want zero", o.HoldReleaseAttemptedAt())
+	}
+	if err := o.NoteFailedRelease(at); err != nil {
+		t.Fatalf("NoteFailedRelease: %v", err)
+	}
+	if !o.HoldReleaseAttemptedAt().Equal(at) {
+		t.Fatalf("attempted at = %v, want %v", o.HoldReleaseAttemptedAt(), at)
+	}
+	if !o.ReleasePending() {
+		t.Fatal("a failed attempt leaves the hold pending release")
+	}
+
+	for _, tc := range []struct {
+		name    string
+		state   State
+		id      string
+		outcome HoldOutcome
+	}{
+		{"settled", StateAcknowledged, "ord-1", HoldReleased},
+		{"no hold", StateConfirmed, "", ""},
+		{"not committed", StateSubmitted, "ord-1", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			o := holdOrder(t, tc.state, tc.id, tc.outcome)
+			if err := o.NoteFailedRelease(at); !errors.Is(err, ErrHoldNotPendingRelease) {
+				t.Fatalf("err = %v, want ErrHoldNotPendingRelease", err)
+			}
+			if !o.HoldReleaseAttemptedAt().IsZero() {
+				t.Fatalf("attempted at = %v, want untouched", o.HoldReleaseAttemptedAt())
+			}
+		})
+	}
+
+	r := holdOrder(t, StateAcknowledged, "ord-1", "")
+	r.RestoreHoldReleaseAttempt(at)
+	if !r.HoldReleaseAttemptedAt().Equal(at) {
+		t.Fatalf("restored attempted at = %v, want %v", r.HoldReleaseAttemptedAt(), at)
+	}
+}
+
 func TestSettleHold_Released(t *testing.T) {
 	at := testNow().Add(2 * time.Hour)
 	o := holdOrder(t, StateAcknowledged, "ord-1", "")

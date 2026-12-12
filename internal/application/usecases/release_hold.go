@@ -35,9 +35,15 @@ type holdReleaser struct {
 	Logger     *slog.Logger
 }
 
+// holdSettledElsewhere is the answer of a settle that found the hold already
+// settled by another writer (a second replica's pass, or the reconcile racing
+// the pass). This writer recorded nothing, so it is neither counted in the
+// metric nor in a pass's result. It never leaves this package.
+const holdSettledElsewhere contract.HoldReleaseOutcome = "settled_elsewhere"
+
 func (r holdReleaser) release(ctx context.Context, ref shared.NetworkRef, local shared.LocalOrderId) contract.HoldReleaseOutcome {
 	outcome := r.releaseOnce(ctx, ref, local)
-	if r.Metrics != nil {
+	if r.Metrics != nil && outcome != holdSettledElsewhere {
 		r.Metrics.Released(ctx, outcome)
 	}
 	return outcome
@@ -60,16 +66,48 @@ func (r holdReleaser) releaseOnce(ctx context.Context, ref shared.NetworkRef, lo
 	}
 	r.logger().WarnContext(ctx, "held order release failed; the release pass retries it",
 		"networkRef", string(ref), "localOrderId", string(local), "err", err)
+	r.noteFailedRelease(ctx, ref)
 	return contract.HoldReleaseFailed
 }
 
-// settle records the outcome on a fresh load, retrying on a version conflict.
-// An order whose hold another writer already settled is left as it is.
-func (r holdReleaser) settle(ctx context.Context, ref shared.NetworkRef, hold networkorder.HoldOutcome, done contract.HoldReleaseOutcome) contract.HoldReleaseOutcome {
+// noteFailedRelease stamps the failed attempt on a fresh load, retrying on a
+// version conflict, so the next pass takes the holds not attempted yet (or
+// attempted longest ago) first and a hold that keeps failing cannot starve the
+// rest. A hold another writer settled meanwhile is left as it is. A failed
+// stamp is only logged: the release is still failed and retried either way.
+func (r holdReleaser) noteFailedRelease(ctx context.Context, ref shared.NetworkRef) {
 	err := withVersionRetry(func() error {
 		o, err := r.Orders.FindByRef(ctx, ref)
 		if err != nil || o == nil || !o.ReleasePending() {
 			return err
+		}
+		if err := o.NoteFailedRelease(r.Clock.Now()); err != nil {
+			return err
+		}
+		return atomically(ctx, r.UnitOfWork, func(ctx context.Context) error {
+			return r.Orders.Save(ctx, o)
+		})
+	})
+	if err != nil {
+		r.logger().WarnContext(ctx, "failed release not recorded; the hold keeps its place in the release pass",
+			"networkRef", string(ref), "err", err)
+	}
+}
+
+// settle records the outcome on a fresh load, retrying on a version conflict.
+// An order whose hold another writer already settled is left as it is, and
+// the answer is holdSettledElsewhere: this writer recorded nothing.
+func (r holdReleaser) settle(ctx context.Context, ref shared.NetworkRef, hold networkorder.HoldOutcome, done contract.HoldReleaseOutcome) contract.HoldReleaseOutcome {
+	settledElsewhere := false
+	err := withVersionRetry(func() error {
+		settledElsewhere = false
+		o, err := r.Orders.FindByRef(ctx, ref)
+		if err != nil || o == nil {
+			return err
+		}
+		if !o.ReleasePending() {
+			settledElsewhere = true
+			return nil
 		}
 		if err := o.SettleHold(hold, r.Clock.Now()); err != nil {
 			return err
@@ -82,6 +120,9 @@ func (r holdReleaser) settle(ctx context.Context, ref shared.NetworkRef, hold ne
 		r.logger().WarnContext(ctx, "held order release answered but not recorded; the release pass retries it",
 			"networkRef", string(ref), "outcome", string(hold), "err", err)
 		return contract.HoldReleaseFailed
+	}
+	if settledElsewhere {
+		return holdSettledElsewhere
 	}
 	return done
 }

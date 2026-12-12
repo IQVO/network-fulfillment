@@ -113,9 +113,12 @@ func (r *NetworkOrderRepo) ListOpenHolds(ctx context.Context) ([]*networkorder.N
 
 // ListUnreleasedHolds returns the candidates of ReleaseAcknowledgedHolds (ADR
 // 0039): at most limit committed orders (ACKNOWLEDGED or CONFIRMED) whose hold
-// is recorded and has no outcome. Oldest acknowledgement deadline first, so the
-// longest-waiting release goes first. Served by the partial index
-// network_orders_unreleased_holds (migration 0016).
+// is recorded and has no outcome. The holds never attempted come first, then
+// the least recently failed (hold_release_attempted_at, stamped on every failed
+// attempt), so a hold that fails on every pass moves to the back and cannot
+// starve the newer ones; then the oldest acknowledgement deadline, ties by
+// ref. Served by the partial index network_orders_unreleased_holds (migration
+// 0016), whose columns are this ORDER BY.
 func (r *NetworkOrderRepo) ListUnreleasedHolds(ctx context.Context, limit int) ([]*networkorder.NetworkOrder, error) {
 	return r.listOrders(ctx, `
 		SELECT network_ref
@@ -123,7 +126,7 @@ func (r *NetworkOrderRepo) ListUnreleasedHolds(ctx context.Context, limit int) (
 		WHERE local_order_id IS NOT NULL
 		  AND hold_outcome IS NULL
 		  AND state IN ('ACKNOWLEDGED', 'CONFIRMED')
-		ORDER BY acknowledge_by, network_ref
+		ORDER BY hold_release_attempted_at NULLS FIRST, acknowledge_by, network_ref
 		LIMIT $1
 	`, (*networkorder.NetworkOrder).ReleasePending, max(limit, 0))
 }
