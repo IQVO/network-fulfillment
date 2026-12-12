@@ -95,23 +95,42 @@ func TestReconcile_ReleaseFailureIsReportedButOrderStaysAcknowledged(t *testing.
 		t.Fatalf("Execute: %v", err)
 	}
 	f.planner.releaseErr = errBoom
+	metrics := &releaseMetrics{}
 
 	rc := &usecases.ReconcileSubmittedOrders{
 		Orders: f.orders, Gateway: f.gateway, Planner: f.planner,
-		Events: nopPublisher{}, Clock: fixedClock{t: now()},
+		Events: nopPublisher{}, Clock: fixedClock{t: now()}, Metrics: metrics,
 	}
-	if _, err := rc.Execute(context.Background()); err != nil {
+	res, err := rc.Execute(context.Background())
+	if err != nil {
 		t.Fatalf("reconcile must not abort the whole pass on one release failure: %v", err)
 	}
+	// The acknowledgement is settled and saved whatever the release did.
+	if res.Confirmed != 1 {
+		t.Fatalf("result = %+v, want Confirmed=1: the acknowledgement is committed", res)
+	}
 
-	// The acknowledgement is already settled and the record is saved, so
-	// this is recoverable: the order is ACKNOWLEDGED with a local order
-	// that is still held, and a retry (the next reconciliation pass) can
-	// release it. What must NOT happen is the failure being swallowed
-	// silently or the order being left SUBMITTED.
+	// The order is ACKNOWLEDGED with its hold still open, and the failure is
+	// counted, not swallowed. What must NOT happen is the order being left
+	// SUBMITTED or the hold read as settled.
 	o, _ := f.orders.FindByRef(context.Background(), "po-1")
-	if o == nil || o.State() != networkorder.StateAcknowledged {
-		t.Fatalf("order state = %v, want ACKNOWLEDGED and persisted", o)
+	if o == nil || o.State() != networkorder.StateAcknowledged || !o.ReleasePending() {
+		t.Fatalf("order = %v, want ACKNOWLEDGED with the release still pending", o)
+	}
+	if len(metrics.outcomes) != 1 || metrics.outcomes[0] != contract.HoldReleaseFailed {
+		t.Fatalf("metrics = %v, want [failed]", metrics.outcomes)
+	}
+
+	// The release pass is what picks it up: once order-management answers,
+	// the hold is released and recorded.
+	f.planner.releaseErr = nil
+	pass := &usecases.ReleaseAcknowledgedHolds{Orders: f.orders, Planner: f.planner, Clock: fixedClock{t: now()}}
+	if res, err := pass.Execute(context.Background()); err != nil || res.Released != 1 {
+		t.Fatalf("release pass: res=%+v err=%v, want Released=1", res, err)
+	}
+	o, _ = f.orders.FindByRef(context.Background(), "po-1")
+	if o.HoldOutcome() != networkorder.HoldReleased {
+		t.Fatalf("outcome = %q, want RELEASED", o.HoldOutcome())
 	}
 }
 
