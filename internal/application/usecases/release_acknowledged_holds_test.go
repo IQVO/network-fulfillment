@@ -113,13 +113,17 @@ func TestReleaseAcknowledgedHolds_ReleasesACommittedOpenHoldAndRecordsIt(t *test
 			if len(f.metrics.outcomes) != 1 || f.metrics.outcomes[0] != contract.HoldReleaseReleased {
 				t.Fatalf("metrics = %v, want [released]", f.metrics.outcomes)
 			}
-
-			// A second pass has nothing left to do.
-			res, err = f.uc(100).Execute(context.Background())
-			if err != nil || res.Examined != 0 || len(f.planner.released) != 1 {
-				t.Fatalf("second pass: res=%+v err=%v releases=%d, want a no-op", res, err, len(f.planner.released))
-			}
+			f.expectNoOpPass(t)
 		})
+	}
+}
+
+// expectNoOpPass runs a second pass that must find nothing left to release.
+func (f *releaseFx) expectNoOpPass(t *testing.T) {
+	t.Helper()
+	res, err := f.uc(100).Execute(context.Background())
+	if err != nil || res.Examined != 0 || len(f.planner.released) != 1 {
+		t.Fatalf("second pass: res=%+v err=%v releases=%d, want a no-op", res, err, len(f.planner.released))
 	}
 }
 
