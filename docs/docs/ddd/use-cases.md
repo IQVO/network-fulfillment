@@ -158,9 +158,29 @@ answered order.
 - **Events**: `NetworkOrderAcknowledged` (`...NetworkOrderAcknowledged.v2`)
   or `NetworkOrderRejected`.
 - **Failure**: a failure on one order skips it and the pass continues.
-  If the release call fails after the `ACKNOWLEDGED` commit, the order is no
-  longer `SUBMITTED` and is not retried (see
-  [troubleshooting](/docs/operations/troubleshooting#network-orders)).
+  If the release call fails after the `ACKNOWLEDGED` commit, the order stays
+  `ACKNOWLEDGED` with its hold open; the failure is logged at WARN and counted
+  (`network_fulfillment.held_orders.released{outcome="failed"}`), and
+  [ReleaseAcknowledgedHolds](#releaseacknowledgedholds) retries it (ADR 0039).
+  A 2xx records the hold outcome `RELEASED`.
+
+## ReleaseAcknowledgedHolds
+
+`release_acknowledged_holds.go`, `release_hold.go`. Retries the release of a
+committed order's hold (ADR 0039), every `POLL_INTERVAL`.
+
+- **Input**: none; it lists `ListUnreleasedHolds(HOLD_RELEASE_BATCH)` (state
+  `ACKNOWLEDGED` or `CONFIRMED`, a recorded hold id, no hold outcome, oldest
+  `acknowledgeBy` first; default 100 per pass).
+- **Flow**: `POST /orders/{localOrderId}/releases` with the key
+  `netful-release-<localOrderId>`, then the outcome on a fresh load:
+  - 2xx: `RELEASED`;
+  - `order-not-found`: `CANCELLED`, ERROR log, never retried;
+  - `order-not-held`: `ALREADY_RELEASED`, ERROR log, never retried;
+  - anything else: nothing recorded, WARN, the next pass retries.
+- **Invariants**: never cancels a hold and never changes the order's state.
+- **Events**: none. Counter `network_fulfillment.held_orders.released{outcome}`
+  (`released`, `failed`, `terminal`).
 
 ## SweepAcknowledgementDeadlines
 
