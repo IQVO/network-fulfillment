@@ -94,12 +94,7 @@ func (r *NetworkOrderRepo) ListUnanswered(_ context.Context) ([]*networkorder.Ne
 			out = append(out, o)
 		}
 	}
-	sort.Slice(out, func(i, j int) bool {
-		if !out[i].AcknowledgeBy().Equal(out[j].AcknowledgeBy()) {
-			return out[i].AcknowledgeBy().Before(out[j].AcknowledgeBy())
-		}
-		return out[i].NetworkRef() < out[j].NetworkRef()
-	})
+	sortByDeadline(out)
 	return out, nil
 }
 
@@ -154,6 +149,32 @@ func (r *NetworkOrderRepo) ListOpenHolds(_ context.Context) ([]*networkorder.Net
 		return out[i].NetworkRef() < out[j].NetworkRef()
 	})
 	return out, nil
+}
+
+// ListUnreleasedHolds returns up to limit committed orders (ACKNOWLEDGED or
+// CONFIRMED) whose hold is open, oldest acknowledgement deadline first, ties
+// by ref. It matches the Postgres query's narrowing and ORDER BY.
+func (r *NetworkOrderRepo) ListUnreleasedHolds(_ context.Context, limit int) ([]*networkorder.NetworkOrder, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	var out []*networkorder.NetworkOrder
+	for _, o := range r.orders {
+		if o.ReleasePending() {
+			out = append(out, o)
+		}
+	}
+	sortByDeadline(out)
+	return out[:min(len(out), max(limit, 0))], nil
+}
+
+// sortByDeadline orders by acknowledgeBy, ties by network ref.
+func sortByDeadline(out []*networkorder.NetworkOrder) {
+	sort.Slice(out, func(i, j int) bool {
+		if !out[i].AcknowledgeBy().Equal(out[j].AcknowledgeBy()) {
+			return out[i].AcknowledgeBy().Before(out[j].AcknowledgeBy())
+		}
+		return out[i].NetworkRef() < out[j].NetworkRef()
+	})
 }
 
 // ListPendingShipments returns up to limit orders carrying a shipment noted

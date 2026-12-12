@@ -111,6 +111,23 @@ func (r *NetworkOrderRepo) ListOpenHolds(ctx context.Context) ([]*networkorder.N
 	`, (*networkorder.NetworkOrder).HoldOpen)
 }
 
+// ListUnreleasedHolds returns the candidates of ReleaseAcknowledgedHolds (ADR
+// 0039): at most limit committed orders (ACKNOWLEDGED or CONFIRMED) whose hold
+// is recorded and has no outcome. Oldest acknowledgement deadline first, so the
+// longest-waiting release goes first. Served by the partial index
+// network_orders_unreleased_holds (migration 0016).
+func (r *NetworkOrderRepo) ListUnreleasedHolds(ctx context.Context, limit int) ([]*networkorder.NetworkOrder, error) {
+	return r.listOrders(ctx, `
+		SELECT network_ref
+		FROM network_orders
+		WHERE local_order_id IS NOT NULL
+		  AND hold_outcome IS NULL
+		  AND state IN ('ACKNOWLEDGED', 'CONFIRMED')
+		ORDER BY acknowledge_by, network_ref
+		LIMIT $1
+	`, (*networkorder.NetworkOrder).ReleasePending, max(limit, 0))
+}
+
 // ListPendingShipments returns the candidates of ConfirmPendingShipments
 // (ADR 0014 addendum D7): the orders carrying a shipment noted before their
 // acknowledgement, at most limit. Like ListOpenHolds it narrows and never

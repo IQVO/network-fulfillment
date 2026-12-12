@@ -121,3 +121,66 @@ func TestNetworkOrderRepo_ListPendingShipmentsIsSettleableFirstThenOldestFirst(t
 		t.Fatalf("limit 0: %v %v, want nothing", none, err)
 	}
 }
+
+func committedHold(t *testing.T, ref string, state networkorder.State, ackBy time.Time, id string, outcome networkorder.HoldOutcome) *networkorder.NetworkOrder {
+	t.Helper()
+	line, err := networkorder.NewLine("1", "ASIN-1", "sku-1", 1)
+	if err != nil {
+		t.Fatalf("NewLine: %v", err)
+	}
+	var local *shared.LocalOrderId
+	if id != "" {
+		l := shared.LocalOrderId(id)
+		local = &l
+	}
+	o := networkorder.Rehydrate(shared.NetworkRef(ref), "site-1", ackBy.Add(24*time.Hour), ackBy, ackBy.Add(-time.Hour),
+		[]networkorder.Line{line}, state, local)
+	if outcome != "" {
+		o.RestoreHold(outcome, ackBy)
+	}
+	return o
+}
+
+// ListUnreleasedHolds matches the Postgres query: committed orders whose hold
+// is open, oldest acknowledgement deadline first, ties by ref, at most limit.
+func TestNetworkOrderRepo_ListUnreleasedHoldsIsCommittedOpenHoldsOldestFirst(t *testing.T) {
+	repo := memory.NewNetworkOrderRepo()
+	base := time.Date(2026, 12, 12, 9, 0, 0, 0, time.UTC)
+	ctx := context.Background()
+
+	for _, o := range []*networkorder.NetworkOrder{
+		committedHold(t, "po-confirmed-late", networkorder.StateConfirmed, base.Add(2*time.Hour), "ord-1", ""),
+		committedHold(t, "po-ack-b", networkorder.StateAcknowledged, base, "ord-2", ""),
+		committedHold(t, "po-ack-a", networkorder.StateAcknowledged, base, "ord-3", ""),
+		committedHold(t, "po-ack-released", networkorder.StateAcknowledged, base, "ord-4", networkorder.HoldReleased),
+		committedHold(t, "po-ack-no-hold", networkorder.StateAcknowledged, base, "", ""),
+		committedHold(t, "po-new", networkorder.StateNew, base, "ord-5", ""),
+		committedHold(t, "po-rejected", networkorder.StateRejected, base, "ord-6", ""),
+		committedHold(t, "po-submitted", networkorder.StateSubmitted, base, "ord-7", ""),
+	} {
+		if err := repo.Save(ctx, o); err != nil {
+			t.Fatalf("Save: %v", err)
+		}
+	}
+
+	got, err := repo.ListUnreleasedHolds(ctx, 100)
+	if err != nil {
+		t.Fatalf("ListUnreleasedHolds: %v", err)
+	}
+	want := []shared.NetworkRef{"po-ack-a", "po-ack-b", "po-confirmed-late"}
+	if len(got) != len(want) {
+		t.Fatalf("len = %d, want %d", len(got), len(want))
+	}
+	for i, ref := range want {
+		if got[i].NetworkRef() != ref {
+			t.Fatalf("position %d = %s, want %s", i, got[i].NetworkRef(), ref)
+		}
+	}
+	limited, err := repo.ListUnreleasedHolds(ctx, 2)
+	if err != nil || len(limited) != 2 || limited[1].NetworkRef() != "po-ack-b" {
+		t.Fatalf("limit 2: %v %v, want the first two of the same order", limited, err)
+	}
+	if none, err := repo.ListUnreleasedHolds(ctx, -1); err != nil || len(none) != 0 {
+		t.Fatalf("negative limit: %v %v, want nothing", none, err)
+	}
+}
