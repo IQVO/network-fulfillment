@@ -4,7 +4,7 @@ slug: /adr/0039-retry-the-release-of-acknowledged-holds
 title: "39. Retry the release of an acknowledged order's hold until order-management confirms it"
 sidebar_label: "39. Release acknowledged holds"
 sidebar_position: 39
-description: "ADR 0039 (amends ADR 0024 P7): the hold outcome gains RELEASED; ReconcileSubmittedOrders records it on a 2xx release and logs and counts a failed one; a new ReleaseAcknowledgedHolds pass on POLL_INTERVAL retries every ACKNOWLEDGED or CONFIRMED order whose hold is still open, at most HOLD_RELEASE_BATCH (default 100) per pass, under the same Idempotency-Key. order-not-found and order-not-held are terminal and never cancelled. Migration 0016, counter network_fulfillment.held_orders.released{outcome}. No new event."
+description: "ADR 0039 (amends ADR 0024 P7 and ADR 0037 §5): the hold outcome gains RELEASED; ReconcileSubmittedOrders records it on a 2xx release and logs and counts a failed one; a new ReleaseAcknowledgedHolds pass on POLL_INTERVAL retries every ACKNOWLEDGED or CONFIRMED order whose hold is still open, at most HOLD_RELEASE_BATCH (default 100, clamped to 1000) per pass, never-attempted holds first then the least recently failed, under the same Idempotency-Key. order-not-found and order-not-held are terminal and never cancelled. Migration 0016, counter network_fulfillment.held_orders.released{outcome}. No new event."
 ---
 
 # 39. Retry the release of an acknowledged order's hold until order-management confirms it

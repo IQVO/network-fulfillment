@@ -28,7 +28,11 @@ const MaxHoldReleaseBatch = 1000
 // (NetworkOrder.ReleasePending) and releases them through the same
 // ReleaseHeldOrder, classified by holdReleaser.
 //
-// Each pass is capped at Limit, oldest acknowledgement deadline first. The
+// Each pass is capped at Limit (cmd/netfulfil clamps HOLD_RELEASE_BATCH to
+// MaxHoldReleaseBatch). It takes the holds never attempted first, then the
+// least recently failed ones (a failed release stamps its attempt), each group
+// oldest acknowledgement deadline first, ties by ref, so a hold that is refused
+// on every attempt rotates behind the others instead of starving them. The
 // first pass after the upgrade finds every committed row that predates the
 // RELEASED outcome; order-management replays those releases, but the burst goes
 // through the breaker shared with every other call to it. One bad order never

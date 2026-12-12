@@ -168,6 +168,10 @@ order-management, `POST /orders` and `POST /orders/{id}/releases` (ADR 0054). 32
   on the release (now released by order-management) therefore cannot be retried. A fix needs a
   release marker on `network_orders` (a migration) or releasing before the state change (which
   reopens ADR 0016's record-before-release choice). Residual P7 of ADR 0024 stands.
+
+  > **Resolved 2026-12-12 by [ADR 0039](./0039-retry-the-release-of-acknowledged-holds.md).**
+  > Migration `0016` adds the release marker (`RELEASED`, `hold_release_attempted_at`) and the
+  > `ReleaseAcknowledgedHolds` pass retries every committed order whose hold is still open.
 - **A FINAL refusal of the raise is retried until the deadline.** Rejecting such an order at
   once needs a rejection reason that does not exist (`RejectionReason` is a published event
   value): a contract change, not made here.

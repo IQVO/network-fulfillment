@@ -321,11 +321,15 @@ for the same `networkRef` may already have been delivered.
 every committed order with a recorded hold and no outcome is released again,
 `HOLD_RELEASE_BATCH` per `POLL_INTERVAL`. Rows older than order-management's 24 h
 `IDEMPOTENCY_KEY_TTL` are fresh releases, not replays: a held order whose release was really
-lost goes to the floor now, possibly after the network's ship-by.
+lost goes to the floor now, possibly after the network's ship-by. The release key was minted
+when the order was acknowledged, somewhere between `received_at` and `acknowledge_by`, so the
+query brackets that count: `at_least_past_key_ttl` is certainly past the TTL,
+`at_most_past_key_ttl` may be.
 
 ```sql
 SELECT count(*) AS backlog,
-       count(*) FILTER (WHERE acknowledge_by < now() - interval '24 hours') AS older_than_key_ttl,
+       count(*) FILTER (WHERE acknowledge_by < now() - interval '24 hours') AS at_least_past_key_ttl,
+       count(*) FILTER (WHERE received_at < now() - interval '24 hours') AS at_most_past_key_ttl,
        min(acknowledge_by) AS oldest
 FROM network_orders
 WHERE local_order_id IS NOT NULL
