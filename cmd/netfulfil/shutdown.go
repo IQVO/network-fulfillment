@@ -40,6 +40,7 @@ func serve(get envFunc, ctx context.Context,
 	rejectOverdue *usecases.RejectOverdueOrders,
 	orphanHolds *usecases.SweepOrphanedHolds,
 	reconcile *usecases.ReconcileSubmittedOrders,
+	releaseHolds *usecases.ReleaseAcknowledgedHolds,
 	confirmPending *usecases.ConfirmPendingShipments,
 	profiles *profileWorker,
 	inventory *inventoryWorker,
@@ -61,6 +62,7 @@ func serve(get envFunc, ctx context.Context,
 		go runSweepOrphanedHolds(get, ctx, orphanHolds, logger)
 	}
 	go runReconcile(get, ctx, reconcile, logger)
+	go runReleaseHolds(get, ctx, releaseHolds, logger)
 	go runConfirmPending(get, ctx, confirmPending, logger)
 	go runRecompute(get, ctx, recompute, logger)
 

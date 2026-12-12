@@ -93,6 +93,10 @@ data:
   ORPHAN_HOLD_SWEEP_ENABLED: {{ .Values.config.orphanHoldSweepEnabled | quote }}
   ORPHAN_HOLD_GRACE: {{ .Values.config.orphanHoldGrace | quote }}
 
+  # Held-order release pass (ADR 0039): the most holds of committed orders one
+  # pass releases, on the POLL_INTERVAL ticker. The binary's default is 100.
+  HOLD_RELEASE_BATCH: {{ .Values.config.holdReleaseBatch | quote }}
+
   # How often the network is polled for new demand. Inbound is a poll and
   # nothing else (ADR 0001 section 5): the network offers no push, so this
   # interval is the ONLY thing that brings demand into this context. It

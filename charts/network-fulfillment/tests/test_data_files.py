@@ -338,6 +338,26 @@ def check_orphan_hold_sweep_knobs_reach_the_container() -> None:
     print("PASS: orphan-hold sweep knobs are in the ConfigMap, mounted via envFrom, default on/1h, off and 0 kept")
 
 
+def check_hold_release_batch_reaches_the_container() -> None:
+    """HOLD_RELEASE_BATCH (ADR 0039) is a chart value rendered at the binary's default.
+
+    The release pass caps each pass at this many holds; the binary defaults to
+    100 (usecases.DefaultHoldReleaseBatch), so the chart renders exactly that
+    and an operator's value reaches the process.
+    """
+    docs = render(None)
+    assert "HOLD_RELEASE_BATCH" in main_configmap(docs).get("data", {}), "HOLD_RELEASE_BATCH is not rendered into the main ConfigMap"
+    env = env_map(docs)
+    assert env.get("HOLD_RELEASE_BATCH") == "100", (
+        f"HOLD_RELEASE_BATCH = {env.get('HOLD_RELEASE_BATCH')!r}, want the binary's default '100'"
+    )
+    env = env_map(render("config:\n  holdReleaseBatch: 25\n"))
+    assert env.get("HOLD_RELEASE_BATCH") == "25", (
+        f"config.holdReleaseBatch=25 rendered {env.get('HOLD_RELEASE_BATCH')!r}, want '25'"
+    )
+    print("PASS: config.holdReleaseBatch reaches the container as HOLD_RELEASE_BATCH (default 100)")
+
+
 def check_nodes_file_is_valid_json_and_wired() -> None:
     """NETWORK_NODES_FILE (ADR 0026): a live deployment's node definitions, as a mounted file."""
     docs = render(LIVE_NODES)
@@ -453,6 +473,7 @@ def main() -> int:
     check_startup_probe_gates_boot_work()
     check_outbox_max_attempts_reaches_the_container()
     check_orphan_hold_sweep_knobs_reach_the_container()
+    check_hold_release_batch_reaches_the_container()
     check_default_has_no_data_files()
     check_rendered_json_is_parseable()
     check_files_are_wired_where_the_binary_looks()

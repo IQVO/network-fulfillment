@@ -119,7 +119,8 @@ func run(ctx context.Context, get envFunc) int {
 	confirmShipment := wireConfirmShipment(in, eventPublisher)
 
 	receive, sweep, rejectOverdue := wireUseCases(in.orders, in.gateway, planner, in.translation, eventPublisher, in.pool)
-	reconcile := wireReconcile(in.orders, in.gateway, planner, eventPublisher, in.pool)
+	reconcile := wireReconcile(in.orders, in.gateway, planner, eventPublisher, in.pool, logger)
+	releaseHolds := wireReleaseHolds(get, in.orders, planner, in.pool, logger)
 	orphanHolds := wireOrphanHoldSweep(get, in.orders, planner, eventPublisher, in.pool, logger)
 	profiles, inventory := wireSupplyLoop(get, logger, in)
 
@@ -160,7 +161,7 @@ func run(ctx context.Context, get envFunc) int {
 
 	// The node profile worker (ADR 0027) and the inventory feed worker (part 2),
 	// also live mode only, run inside serve with the poller and the sweeps.
-	code := serve(get, ctx, logger, newHTTPServer(get, api), sweep, rejectOverdue, orphanHolds, reconcile, wireConfirmPending(in.orders, confirmShipment, in.pool, logger), profiles, inventory, inbound, relay, readiness, in.recompute, in.capDone)
+	code := serve(get, ctx, logger, newHTTPServer(get, api), sweep, rejectOverdue, orphanHolds, reconcile, releaseHolds, wireConfirmPending(in.orders, confirmShipment, in.pool, logger), profiles, inventory, inbound, relay, readiness, in.recompute, in.capDone)
 	if loop.failed() && code == 0 {
 		code = 1 // a dead receipt consumer is a failure, whatever the signal said
 	}
