@@ -231,3 +231,60 @@ func TestNetworkOrderRepo_ListUnreleasedHolds(t *testing.T) {
 		t.Fatalf("ListUnreleasedHolds(0) = %d rows, %v; want none", len(none), err)
 	}
 }
+
+// TestNetworkOrderRepo_ListUnreleasedHoldsPutsFailedAttemptsLast: a noted
+// failed release round-trips through hold_release_attempted_at, and the pass
+// lists every hold never attempted before the attempted ones, the least
+// recently failed first (ORDER BY hold_release_attempted_at NULLS FIRST,
+// acknowledge_by, network_ref), so a hold refused on every attempt cannot
+// keep the head of a capped pass.
+func TestNetworkOrderRepo_ListUnreleasedHoldsPutsFailedAttemptsLast(t *testing.T) {
+	pool := newDB(t)
+	repo := postgres.NewNetworkOrderRepo(pool)
+	ctx := context.Background()
+
+	settled := time.Now().UTC().Truncate(time.Microsecond)
+	failedLate := uniqueRef("attempt-failed-late")
+	failedEarly := uniqueRef("attempt-failed-early")
+	fresh := uniqueRef("attempt-never")
+	for _, ref := range []shared.NetworkRef{failedLate, failedEarly, fresh} {
+		if err := repo.Save(ctx, rehydratedWithHold(t, ref, networkorder.StateAcknowledged, "ord-"+string(ref), "", settled)); err != nil {
+			t.Fatalf("seed %s: %v", ref, err)
+		}
+	}
+	note := func(ref shared.NetworkRef, at time.Time) {
+		o, err := repo.FindByRef(ctx, ref)
+		if err != nil || o == nil {
+			t.Fatalf("FindByRef(%s) = %v, %v", ref, o, err)
+		}
+		if err := o.NoteFailedRelease(at); err != nil {
+			t.Fatalf("NoteFailedRelease: %v", err)
+		}
+		if err := repo.Save(ctx, o); err != nil {
+			t.Fatalf("Save noted %s: %v", ref, err)
+		}
+	}
+	note(failedEarly, settled.Add(time.Minute))
+	note(failedLate, settled.Add(2*time.Minute))
+
+	back, err := repo.FindByRef(ctx, failedLate)
+	if err != nil || !back.HoldReleaseAttemptedAt().Equal(settled.Add(2*time.Minute)) {
+		t.Fatalf("attempted at round trip = %v, %v; want %v", back.HoldReleaseAttemptedAt(), err, settled.Add(2*time.Minute))
+	}
+
+	got, err := repo.ListUnreleasedHolds(ctx, 1000)
+	if err != nil {
+		t.Fatalf("ListUnreleasedHolds: %v", err)
+	}
+	mine := map[shared.NetworkRef]bool{failedLate: true, failedEarly: true, fresh: true}
+	var order []shared.NetworkRef
+	for _, o := range got {
+		if mine[o.NetworkRef()] {
+			order = append(order, o.NetworkRef())
+		}
+	}
+	want := []shared.NetworkRef{fresh, failedEarly, failedLate}
+	if len(order) != len(want) || order[0] != want[0] || order[1] != want[1] || order[2] != want[2] {
+		t.Fatalf("release order = %v, want %v", order, want)
+	}
+}

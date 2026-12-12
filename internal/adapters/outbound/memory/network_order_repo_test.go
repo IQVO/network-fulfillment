@@ -184,3 +184,32 @@ func TestNetworkOrderRepo_ListUnreleasedHoldsIsCommittedOpenHoldsOldestFirst(t *
 		t.Fatalf("negative limit: %v %v, want nothing", none, err)
 	}
 }
+
+// A failed release moves a hold behind every hold never attempted, and the
+// least recently failed comes first among the attempted ones (the Postgres
+// ORDER BY hold_release_attempted_at NULLS FIRST, acknowledge_by, network_ref).
+func TestNetworkOrderRepo_ListUnreleasedHoldsPutsFailedAttemptsLast(t *testing.T) {
+	repo := memory.NewNetworkOrderRepo()
+	base := time.Date(2026, 12, 12, 9, 0, 0, 0, time.UTC)
+	ctx := context.Background()
+	oldest := committedHold(t, "po-oldest-failed-late", networkorder.StateAcknowledged, base.Add(-3*time.Hour), "ord-1", "")
+	older := committedHold(t, "po-older-failed-early", networkorder.StateAcknowledged, base.Add(-2*time.Hour), "ord-2", "")
+	fresh := committedHold(t, "po-fresh", networkorder.StateAcknowledged, base, "ord-3", "")
+	oldest.RestoreHoldReleaseAttempt(base.Add(2 * time.Hour))
+	older.RestoreHoldReleaseAttempt(base.Add(time.Hour))
+	for _, o := range []*networkorder.NetworkOrder{oldest, older, fresh} {
+		if err := repo.Save(ctx, o); err != nil {
+			t.Fatalf("Save: %v", err)
+		}
+	}
+	got, err := repo.ListUnreleasedHolds(ctx, 10)
+	if err != nil {
+		t.Fatalf("ListUnreleasedHolds: %v", err)
+	}
+	want := []shared.NetworkRef{"po-fresh", "po-older-failed-early", "po-oldest-failed-late"}
+	for i, ref := range want {
+		if i >= len(got) || got[i].NetworkRef() != ref {
+			t.Fatalf("order = %v, want %v", got, want)
+		}
+	}
+}
