@@ -91,6 +91,7 @@ type world struct {
 	reconcile     *usecases.ReconcileSubmittedOrders
 	sweep         *usecases.SweepAcknowledgementDeadlines
 	sweepHolds    *usecases.SweepOrphanedHolds
+	releaseHolds  *usecases.ReleaseAcknowledgedHolds
 	rejectOverdue *usecases.RejectOverdueOrders
 	recompute     *usecases.RecomputeCapabilityOffers
 	confirm       *usecases.ConfirmNetworkOrderShipment
@@ -152,6 +153,7 @@ func (w *world) reset() {
 	w.sweepHolds = &usecases.SweepOrphanedHolds{
 		Orders: w.orders, Planner: w.planner, Events: w.bus, Clock: w.clock, Grace: time.Hour,
 	}
+	w.releaseHolds = &usecases.ReleaseAcknowledgedHolds{Orders: w.orders, Planner: w.planner, Clock: w.clock}
 	w.recompute = &usecases.RecomputeCapabilityOffers{
 		Translation: w.dict, Inventory: w.inventory, PathCap: w.pathCap, Capacity: w.capacity,
 		Offers: w.offers, Clock: w.clock, Logger: logger, SiteId: "site-1",
