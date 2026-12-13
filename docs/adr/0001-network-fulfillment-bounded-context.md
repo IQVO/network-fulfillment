@@ -429,4 +429,5 @@ before merge, in this order:
 ## Addendum 2026-11-13: current state
 
 - §6: the sweep does not find orders "approaching" `acknowledgeBy`. `SweepAcknowledgementDeadlines` lists the unanswered orders (`ListUnanswered`) and raises `AcknowledgementDeadlineAtRisk` only for an order already past `acknowledgeBy` (`NetworkOrder.AcknowledgementOverdue`: state `NEW` and `now` after `acknowledgeBy`), in `internal/application/usecases/sweep_acknowledgement_deadlines.go` and `internal/domain/networkorder/network_order.go`. It still never mutates the aggregate; `RejectOverdueOrders` does the rejecting.
+  Amended 2026-12-13 by [ADR 0040](./0040-warn-before-the-acknowledgement-deadline.md): the sweep now warns from `acknowledgeBy - ACK_DEADLINE_WARNING_LEAD` (default 2h) on, with `phase` APPROACHING or OVERDUE.
 - Rollout step 6: shipment confirmation is not driven by `PackageManifested`. ADR 0014 and its 2026-11-06 addendum replaced that trigger with a consumer of outbound-shipping's `ShipmentConfirmed` (`internal/adapters/inbound/kafka/shipment_confirmed_consumer.go`).

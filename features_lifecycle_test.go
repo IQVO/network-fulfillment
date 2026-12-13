@@ -3,6 +3,7 @@ package main_test
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/cucumber/godog"
 
@@ -172,6 +173,7 @@ func (w *world) registerLifecycleSteps(sc *godog.ScenarioContext) {
 	sc.Step(`^the network accepts shipment confirmations again$`, w.theNetworkAcceptsShipmentConfirmationsAgain)
 
 	sc.Step(`^the acknowledgement reconciliation runs$`, w.reconciliationRuns)
+	sc.Step(`^the acknowledgement warning lead is (\d+) hours?$`, func(h int) { w.sweep.WarningLead = time.Duration(h) * time.Hour })
 	sc.Step(`^the acknowledgement deadline sweep runs$`, w.theDeadlineSweepRuns)
 	sc.Step(`^overdue orders are rejected$`, w.overdueOrdersAreRejected)
 

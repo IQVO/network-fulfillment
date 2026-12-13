@@ -80,6 +80,11 @@ data:
   # network never confirmed.
   SWEEP_INTERVAL: {{ .Values.config.sweepInterval | quote }}
 
+  # How long before acknowledgeBy the sweep starts reporting an unanswered
+  # order as AcknowledgementDeadlineAtRisk with phase APPROACHING (ADR 0040).
+  # "0" reports overdue orders only.
+  ACK_DEADLINE_WARNING_LEAD: {{ .Values.config.ackDeadlineWarningLead | quote }}
+
   # Outbox relay attempt cap (ADR 0021): a row that fails this many sends is
   # excluded from the relay and logged at ERROR, so one poison row cannot
   # block every later event forever. 0 = unlimited.

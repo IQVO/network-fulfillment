@@ -41,7 +41,7 @@ distinct `id` per topic row. All types carry the prefix
 | `NetworkOrderAcknowledged.v2` | the network confirms the submission (`ACKNOWLEDGED`) | `networkRef`, `siteId`, `localOrderId`, `receivedAt`, `at` |
 | `NetworkOrderRejected` | untranslatable SKU, infeasible deadline, deadline missed, or the network refused the submission | `networkRef`, `siteId`, `reason` (`UNTRANSLATABLE_SKU`, `INFEASIBLE_DEADLINE`, `ACKNOWLEDGEMENT_DEADLINE_MISSED`, `SUBMISSION_FAILED`), `at` |
 | `NetworkOrderShipmentConfirmed` | `POST /network-orders/{networkRef}/shipment-confirmation` | `networkRef`, `siteId`, `localOrderId`, `at` |
-| `AcknowledgementDeadlineAtRisk` | every sweep pass while a `NEW` order stays overdue (level-triggered: expect repeats) | `networkRef`, `siteId`, `acknowledgeBy`, `at` |
+| `AcknowledgementDeadlineAtRisk` | every sweep pass while a `NEW` order is within `ACK_DEADLINE_WARNING_LEAD` (default 2h) of, or past, `acknowledgeBy` (level-triggered: expect repeats; ADR 0040) | `networkRef`, `siteId`, `acknowledgeBy`, `phase` (optional: `APPROACHING` inside the window, `OVERDUE` past it), `at` |
 | `OrphanedHoldCancelled` | the orphaned-hold sweep freed an order-management hold nobody decided ([ADR 0024](/docs/adr/0024-orphaned-order-management-hold-sweep)) | `networkRef`, `siteId`, `localOrderId`, `acknowledgeBy`, `answer` (`CANCELLED` or `NOT_FOUND`), `at` |
 
 The type string of `NetworkOrderAcknowledged` v2 is

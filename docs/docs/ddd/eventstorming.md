@@ -121,7 +121,7 @@ flowchart LR
     POL4["Policy: an open hold past<br/>acknowledgeBy + grace is cancelled,<br/>the order state is never touched<br/>(decided 2026-10-17, ADR 0024)"]:::policy
     E6["OrphanedHoldCancelled"]:::event
     OM["order-management"]:::external
-    H5["Hotspot: at-risk fires only after<br/>the deadline, ADR says approaching"]:::hotspot
+    H5["Hotspot resolved (ADR 0040): at-risk fires<br/>within ACK_DEADLINE_WARNING_LEAD of,<br/>or past, acknowledgeBy; phase<br/>APPROACHING or OVERDUE"]:::hotspot
 
     T1 --> RM1
     RM1 --> NW
@@ -312,7 +312,7 @@ event, so there is no orange sticky.
 | Decided 2026-10-06: Submitted at SUBMITTED, Acknowledged only on settle (ADR 0016) | Policy | `ReceiveNetworkDemand.acknowledge` publishes `NetworkOrderSubmitted`; `ReconcileSubmittedOrders.confirm` publishes `NetworkOrderAcknowledged` (v2) with the save (ex-hotspots "Acknowledged at SUBMITTED" and "No event on settle") |
 | Orphaned hold after crash | Hotspot, resolved 2026-10-17 (ADR 0024, gap OM-0020) | The hold id is recorded right after `RaiseHeldOrder` (`RecordHold`) and `SweepOrphanedHolds` cancels the ones nobody decided, so `RejectOverdueOrders`'s cancel now has a hold to find. Still open, on purpose (ADR 0024): a hold never named because the process stopped between order-management's commit and the id being saved, if the window closes before a re-delivery repeats the raise; a `SUBMITTED` order whose network status stays `PENDING`; an `ACKNOWLEDGED` order whose release failed (not a cancel case); rows rejected before migration `0005` whose raise had succeeded |
 | SUBMISSION_FAILED counted | Policy | `PostgresProjection.ApplyNetworkOrderRejected` increments `orders_rejected_submission_failed` (analytics migration 0002, ADR 0015; resolved 2026-10-06) |
-| At-risk only after the deadline | Hotspot | `AcknowledgementOverdue` vs ADR 0001 §6 "approaching" (the ADR 0001 addendum of 2026-11-13 records what the code does) |
+| At-risk only after the deadline | Hotspot, resolved 2026-12-13 (ADR 0040) | The sweep now fires within `ACK_DEADLINE_WARNING_LEAD` (default 2h) of, or past, `acknowledgeBy` (`AcknowledgementAtRisk`), with `phase` `APPROACHING` or `OVERDUE`; `ACK_DEADLINE_WARNING_LEAD=0` restores overdue-only. The ADR 0001 addendum of 2026-11-13 recorded the old behaviour |
 | No WorkUnitId → NetworkRef mapping | Hotspot, resolved 2026-11-06 (ADR 0014 addendum) | The join is `orders[].order_id` on `NetworkOrder.localOrderId`, consumed from outbound-shipping's `ShipmentConfirmed` (`shipment_confirmed_consumer.go`); `PackageManifested` is still not consumed |
 | Package count is always 1 | Hotspot | `singlePackage` in `confirm_network_order_shipment.go`; outbound-shipping's `ShipmentConfirmed.orders[]` carries only `order_id`, the consumer decodes `package_count` for the day it does (ADR 0014 addendum, ADR 0026) |
 | Shipment before the acknowledgement is deferred | Policy, decided 2026-11-14 (ADR 0014 addendum D7) | `ShipmentConfirmedConsumer.confirmOrder` calls `DeferShipmentConfirmation` when the confirm fails with `ErrConfirmBeforeAcknowledge`; a `SUBMITTED` order records the shipment (`pendingShipment`) and `ConfirmPendingShipments` confirms it once `ACKNOWLEDGED`; `NEW`/`REJECTED` still retry and dead-letter |

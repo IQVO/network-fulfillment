@@ -304,6 +304,22 @@ def check_outbox_max_attempts_reaches_the_container() -> None:
     print("PASS: config.outboxMaxAttempts reaches the container as OUTBOX_MAX_ATTEMPTS (default 20, 0 kept)")
 
 
+def check_ack_deadline_warning_lead_reaches_the_container() -> None:
+    """ACK_DEADLINE_WARNING_LEAD (ADR 0040) renders at the binary's default, and "0" survives."""
+    docs = render(None)
+    assert "ACK_DEADLINE_WARNING_LEAD" in main_configmap(docs).get("data", {}), (
+        "ACK_DEADLINE_WARNING_LEAD is not rendered into the main ConfigMap"
+    )
+    assert env_map(docs).get("ACK_DEADLINE_WARNING_LEAD") == "2h", (
+        f"ACK_DEADLINE_WARNING_LEAD = {env_map(docs).get('ACK_DEADLINE_WARNING_LEAD')!r}, want the default '2h'"
+    )
+    env = env_map(render('config:\n  ackDeadlineWarningLead: "0"\n'))
+    assert env.get("ACK_DEADLINE_WARNING_LEAD") == "0", (
+        f"config.ackDeadlineWarningLead=0 rendered {env.get('ACK_DEADLINE_WARNING_LEAD')!r}, want '0'"
+    )
+    print("PASS: config.ackDeadlineWarningLead reaches the container as ACK_DEADLINE_WARNING_LEAD (default 2h, 0 kept)")
+
+
 def check_orphan_hold_sweep_knobs_reach_the_container() -> None:
     """The orphaned-hold sweep's two knobs (ADR 0024 §5, gap OM-0020) are chart values.
 
@@ -472,6 +488,7 @@ def main() -> int:
     check_bad_nodes_are_refused_at_render()
     check_startup_probe_gates_boot_work()
     check_outbox_max_attempts_reaches_the_container()
+    check_ack_deadline_warning_lead_reaches_the_container()
     check_orphan_hold_sweep_knobs_reach_the_container()
     check_hold_release_batch_reaches_the_container()
     check_default_has_no_data_files()

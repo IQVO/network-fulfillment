@@ -49,7 +49,7 @@ difference is flagged in the last section. Code wins over this page.
 | **Release** | Commit the held order to the floor, after `SUCCESS`. | `FulfillmentPlanner.ReleaseHeldOrder` |
 | **Cancel hold** | Abandon the held order and free its reservations. order-management answers 2xx, 404 (gone) or 409/422 (already released); only the orphaned-hold sweep treats the last two as answers. | `FulfillmentPlanner.CancelHeldOrder`; `contract.ErrHeldOrderNotFound`, `ErrHeldOrderAlreadyReleased` |
 | **Shipment confirmation** | Tell the network the order shipped, which closes it. | `NetworkOrder.ConfirmShipment()`; `ConfirmNetworkOrderShipment`; state `CONFIRMED` |
-| **Deadline at risk** | The reported fact that an order is overdue. Re-fired on every sweep pass. | `shared.AcknowledgementDeadlineAtRisk`; `SweepAcknowledgementDeadlines` |
+| **Deadline at risk** | The reported fact that a `NEW` order is within `ACK_DEADLINE_WARNING_LEAD` (default 2h) of, or past, `acknowledgeBy`: `phase` `APPROACHING` inside the window, `OVERDUE` once past (ADR 0040). Re-fired on every sweep pass. | `shared.AcknowledgementDeadlineAtRisk`; `SweepAcknowledgementDeadlines` |
 | **CapabilityOffer** | What we would tell the network we can ship for one `(sku, siteId)`. | `capabilityoffer.CapabilityOffer` |
 | **Advertised quantity** | `min(physicalAvailable, throughputFeasible)`, never above physical stock. | `CapabilityOffer.AdvertisedQuantity()`; `capabilityoffer.Compute` |
 | **Basis** | Which rule produced the quantity: `PHYSICAL` or `THROUGHPUT_CONSTRAINED`. | `capabilityoffer.Basis`, `BasisPhysical`, `BasisThroughputConstrained` |
@@ -66,6 +66,6 @@ difference is flagged in the last section. Code wins over this page.
 | "Acknowledged" event | `NetworkOrderAcknowledged` (v2) | Decided 2026-10-06 (ADR 0016): raised only when the order **settles** `ACKNOWLEDGED` (`ReconcileSubmittedOrders`). The earlier fact, the move to `SUBMITTED`, is `NetworkOrderSubmitted`. |
 | "Not acknowledged" error | `ErrNotAcknowledged` | Returned by `LinkLocalOrder` when the state is not `SUBMITTED`/`ACKNOWLEDGED`. The name predates the `SUBMITTED` state. |
 | "Linked" local order | `LocalOrderId` on the aggregate, recorded by `RecordHold` at raise time | `LinkLocalOrder` (at `SUBMITTED`) is now a no-op for the id `RecordHold` already stored; `ErrLocalOrderAlreadyLinked` still means a different id. |
-| "Deadline at risk" | `AcknowledgementDeadlineAtRisk` | ADR 0001 §6 says "approaching" the deadline. The code fires only once it is already **past** (`AcknowledgementOverdue`). |
+| "Deadline at risk" | `AcknowledgementDeadlineAtRisk` | Resolved by ADR 0040: the code now fires within `ACK_DEADLINE_WARNING_LEAD` (default 2h) of, or past, `acknowledgeBy` (`AcknowledgementAtRisk`), as ADR 0001 §6 intended; `phase` says `APPROACHING` or `OVERDUE`. `ACK_DEADLINE_WARNING_LEAD=0` restores overdue-only. |
 | Purchase order / ASIN / `poNumber` | `NetworkRef` / `NetworkProductId` | By design (Hard rule 1). The counterpart's names never appear outside `adapters/outbound/retailnetwork/`. |
 | "Planner" | `FulfillmentPlanner` | This is `order-management` seen through a port. It does not plan anything itself. |

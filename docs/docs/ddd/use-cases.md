@@ -193,13 +193,17 @@ closed unanswered (ADR 0001 §6).
 
 - **Input**: none; it lists `ListUnanswered` (state `NEW`, ordered by
   `acknowledge_by`).
-- **Rule**: `AcknowledgementOverdue(now)`: state `NEW` and `now` after
-  `acknowledgeBy`.
-- **Effect**: publishes `AcknowledgementDeadlineAtRisk` for each overdue
-  order. It never changes the aggregate and has no unit of work, so with the
-  outbox the event row is written on its own.
+- **Rule**: `AcknowledgementAtRisk(now, WarningLead)`: state `NEW` and `now`
+  not before `acknowledgeBy - ACK_DEADLINE_WARNING_LEAD` (default 2h; `0` is
+  `AcknowledgementOverdue`, overdue only). ADR 0040.
+- **Effect**: publishes `AcknowledgementDeadlineAtRisk` for each order within
+  `ACK_DEADLINE_WARNING_LEAD` of, or past, `acknowledgeBy`, with `phase`
+  `APPROACHING` (inside the window) or `OVERDUE` (past it); the result counts
+  `Approaching` and `Overdue` apart. It never changes the aggregate and has
+  no unit of work, so with the outbox the event row is written on its own.
 - **Events**: `AcknowledgementDeadlineAtRisk`, again on every pass while the
-  order stays `NEW` and overdue.
+  order stays `NEW` and within `ACK_DEADLINE_WARNING_LEAD` of, or past,
+  `acknowledgeBy`.
 - **Failure**: a publish failure skips that order for this pass.
 
 ## RejectOverdueOrders

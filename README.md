@@ -146,7 +146,9 @@ What exists today:
   (`SUBMISSION_FAILED`); `PENDING` leaves it for the next pass.
 - **`SweepAcknowledgementDeadlines`** — every `SWEEP_INTERVAL` (default
   `1m`), publishes `AcknowledgementDeadlineAtRisk` for every order still
-  `NEW` past its deadline. It never mutates the aggregate (ADR 0001 §6).
+  `NEW` within `ACK_DEADLINE_WARNING_LEAD` (default `2h`) of, or past, its
+  deadline, with `phase` `APPROACHING` or `OVERDUE` (`0` = overdue only). It
+  never mutates the aggregate (ADR 0001 §6, ADR 0040).
 - **`RejectOverdueOrders`** — on its own ticker (same `SWEEP_INTERVAL`),
   cancels the order-management hold (recorded since the raise, so this now
   fires for a `NEW` order) and rejects every overdue `NEW` order

@@ -299,6 +299,12 @@ config:
   # network never confirmed.
   sweepInterval: "5m"
 
+  # A Go duration (ACK_DEADLINE_WARNING_LEAD, ADR 0040): the sweep reports
+  # an unanswered order from acknowledgeBy minus this lead on (phase
+  # APPROACHING), then past it (phase OVERDUE). "0" = overdue only. The
+  # binary's own default.
+  ackDeadlineWarningLead: "2h"
+
   # Browser origins allowed to call this read-only API directly
   # (internal/adapters/inbound/http/server.go's corsMiddleware).
   # 5173 is warehouse-console's own dev port, always included; 5188 is

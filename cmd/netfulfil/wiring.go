@@ -180,7 +180,12 @@ func wirePlanner(get envFunc, metrics *telemetry.CircuitBreakerMetrics, siteMap 
 // AcknowledgementDeadlineAtRisk and never mutates the aggregate;
 // RejectOverdueOrders is the separate path that performs the actual
 // rejection, with its own audit trail.
+//
+// The sweep's warning lead (ACK_DEADLINE_WARNING_LEAD, ADR 0040) is parsed
+// here, so the value logged at boot is the value the sweep uses.
 func wireUseCases(
+	get envFunc,
+	logger *slog.Logger,
 	orders ports.NetworkOrderRepo,
 	gateway ports.NetworkGateway,
 	planner ports.FulfillmentPlanner,
@@ -199,9 +204,10 @@ func wireUseCases(
 		UnitOfWork:  uow,
 	}
 	sweep := &usecases.SweepAcknowledgementDeadlines{
-		Orders: orders,
-		Events: events,
-		Clock:  system.Clock{},
+		Orders:      orders,
+		Events:      events,
+		Clock:       system.Clock{},
+		WarningLead: ackDeadlineWarningLead(get, logger),
 	}
 	rejectOverdue := &usecases.RejectOverdueOrders{
 		Orders:     orders,

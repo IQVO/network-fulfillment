@@ -381,6 +381,19 @@ func (o *NetworkOrder) AcknowledgementOverdue(now time.Time) bool {
 	return o.state == StateNew && now.After(o.acknowledgeBy)
 }
 
+// AcknowledgementAtRisk reports whether an unanswered order is inside the
+// warning lead before its acknowledgeBy instant, or past it (ADR 0040,
+// amending ADR 0001 §6): true from acknowledgeBy-lead on, for as long as the
+// order stays NEW. Overdue orders stay included, so the sweep keeps
+// re-firing for them. A zero or negative lead is the overdue-only rule of
+// AcknowledgementOverdue, exactly.
+func (o *NetworkOrder) AcknowledgementAtRisk(now time.Time, lead time.Duration) bool {
+	if lead <= 0 {
+		return o.AcknowledgementOverdue(now)
+	}
+	return o.state == StateNew && !now.Before(o.acknowledgeBy.Add(-lead))
+}
+
 // SKUQuantities projects the lines into the only vocabulary
 // order-management understands: our SKUs and quantities. No network
 // identifier crosses this method's return type — it is the narrow
