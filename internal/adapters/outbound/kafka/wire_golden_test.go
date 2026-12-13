@@ -40,7 +40,10 @@ func wireCases() []wireCase {
 		{"NetworkOrderShipmentConfirmed.json", shared.NetworkOrderShipmentConfirmed{NetworkRef: "po-1", SiteId: "site-1",
 			LocalOrderId: "ord-1", At: at}},
 		{"AcknowledgementDeadlineAtRisk.json", shared.AcknowledgementDeadlineAtRisk{NetworkRef: "po-1", SiteId: "site-1",
-			AcknowledgeBy: at.Add(-time.Hour), At: at}},
+			AcknowledgeBy: at.Add(-time.Hour), Phase: shared.AcknowledgementRiskOverdue, At: at}},
+		// The warning inside ACK_DEADLINE_WARNING_LEAD (ADR 0040).
+		{"AcknowledgementDeadlineAtRisk_APPROACHING.json", shared.AcknowledgementDeadlineAtRisk{NetworkRef: "po-1", SiteId: "site-1",
+			AcknowledgeBy: at.Add(time.Hour), Phase: shared.AcknowledgementRiskApproaching, At: at}},
 		// OrphanedHoldCancelled (ADR 0024): the fact the orphaned-hold
 		// sweep reports, once per cancelled hold, for both OM answers
 		// that mean "the hold is gone" (204 and 404).
