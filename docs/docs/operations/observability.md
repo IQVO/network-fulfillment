@@ -203,7 +203,8 @@ Messages worth knowing, with their fields (all from the code):
 | `poll demand failed` | ERROR | `err`, `since` | netfulfil | the gateway call failed; retried next tick |
 | `receive network demand failed` | ERROR | `networkRef`, `err` | netfulfil | one unit failed; the watermark will not advance |
 | `poll pass had failures; watermark not advanced` | WARN | `failures`, `of`, `since` | netfulfil | |
-| `acknowledgement deadlines at risk` | WARN | `examined`, `atRisk` | netfulfil | sweep found overdue `NEW` orders |
+| `acknowledgement deadlines missed` | WARN | `examined`, `overdue` | netfulfil | sweep found `NEW` orders past `acknowledgeBy` (`AcknowledgementDeadlineAtRisk` with `phase: OVERDUE`); the SLA was missed |
+| `acknowledgement deadlines approaching` | INFO | `examined`, `approaching` | netfulfil | sweep found `NEW` orders inside `ACK_DEADLINE_WARNING_LEAD` of `acknowledgeBy` (`phase: APPROACHING`, ADR 0040); still answerable, not a miss |
 | `overdue orders rejected` | WARN | `examined`, `rejected` | netfulfil | |
 | `orphaned holds swept` | WARN | `examined`, `cancelled`, `alreadyReleased`, `failed` | netfulfil | the orphaned-hold sweep acted on at least one hold; not logged on a pass that found nothing to do ([runbook](/docs/operations/runbook#a-held-order-is-stuck-in-order-management)) |
 | `orphaned-hold sweep failed` | ERROR | `err` | netfulfil | the sweep could not list the open holds; retried next tick |
@@ -254,7 +255,7 @@ None of these exist yet; they follow from the code above.
 
 | Alert | Expression idea | Why |
 | --- | --- | --- |
-| Overdue acknowledgements | `/inbound-status` `overdue > 0`, or WARN `acknowledgement deadlines at risk` in Loki | the 24 h SLA is being missed |
+| Overdue acknowledgements | `/inbound-status` `overdue > 0`, or WARN `acknowledgement deadlines missed` in Loki | the 24 h SLA is being missed (the INFO `acknowledgement deadlines approaching` line is the early warning, not an alert) |
 | Poller stalled | `polls` not growing for 3 x `POLL_INTERVAL`, or `since` absent 5 min after start | the poller's failure mode is silence |
 | Demand failing | `failed` growing, or ERROR `receive network demand failed` | orders stay `NEW` until rejected as overdue |
 | Breaker open | `circuit_breaker_state{dependency="order-management"} == 2` (needs a scrape job first) | every hold, release and cancel is refused |

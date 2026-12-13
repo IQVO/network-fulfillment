@@ -39,7 +39,13 @@ type SweepAcknowledgementDeadlines struct {
 // logs.
 type SweepResult struct {
 	Examined int
-	AtRisk   int
+	// AtRisk is every order reported this pass: Approaching + Overdue.
+	AtRisk int
+	// Approaching counts orders reported inside the warning lead (still
+	// inside the window); Overdue counts orders past acknowledgeBy, the
+	// SLA actually missed (ADR 0040).
+	Approaching int
+	Overdue     int
 }
 
 func (uc *SweepAcknowledgementDeadlines) Execute(ctx context.Context) (SweepResult, error) {
@@ -72,6 +78,11 @@ func (uc *SweepAcknowledgementDeadlines) Execute(ctx context.Context) (SweepResu
 			continue
 		}
 		res.AtRisk++
+		if phase == shared.AcknowledgementRiskOverdue {
+			res.Overdue++
+		} else {
+			res.Approaching++
+		}
 	}
 	return res, nil
 }

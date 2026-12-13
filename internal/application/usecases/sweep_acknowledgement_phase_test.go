@@ -54,6 +54,9 @@ func TestSweep_WarningLeadMapsThePhase(t *testing.T) {
 	if res.AtRisk != 2 {
 		t.Fatalf("AtRisk = %d, want 2", res.AtRisk)
 	}
+	if res.Overdue != 1 || res.Approaching != 1 {
+		t.Fatalf("Overdue = %d, Approaching = %d, want 1 and 1 (po-late, po-soon)", res.Overdue, res.Approaching)
+	}
 }
 
 // TestSweep_ZeroLeadIsOverdueOnly: the zero value keeps the overdue-only

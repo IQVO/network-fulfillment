@@ -28,9 +28,7 @@ func runSweep(get envFunc, ctx context.Context, sweep *usecases.SweepAcknowledge
 				logger.Error("acknowledgement sweep failed", "err", err)
 				continue
 			}
-			if res.AtRisk > 0 {
-				logger.Warn("acknowledgement deadlines at risk", "examined", res.Examined, "atRisk", res.AtRisk)
-			}
+			logSweepResult(logger, res)
 		}
 	}
 }
@@ -159,5 +157,17 @@ func runConfirmPending(get envFunc, ctx context.Context, confirmPending *usecase
 				logger.Info("pending shipments settled", "examined", res.Examined, "confirmed", res.Confirmed, "dropped", res.Dropped, "failed", res.Failed)
 			}
 		}
+	}
+}
+
+// logSweepResult reports one acknowledgement sweep pass (ADR 0040): WARN only
+// when an order is past acknowledgeBy (the SLA was missed), INFO for orders
+// still inside the window but within the warning lead, nothing otherwise.
+func logSweepResult(logger *slog.Logger, res usecases.SweepResult) {
+	if res.Overdue > 0 {
+		logger.Warn("acknowledgement deadlines missed", "examined", res.Examined, "overdue", res.Overdue)
+	}
+	if res.Approaching > 0 {
+		logger.Info("acknowledgement deadlines approaching", "examined", res.Examined, "approaching", res.Approaching)
 	}
 }
