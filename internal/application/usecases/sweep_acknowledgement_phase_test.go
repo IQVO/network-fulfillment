@@ -81,3 +81,52 @@ func TestSweep_ZeroLeadIsOverdueOnly(t *testing.T) {
 		t.Fatalf("event = %+v, want po-late OVERDUE", ar)
 	}
 }
+
+// TestSweep_PhaseAtTheBoundaries pins the exact instants: at acknowledgeBy the
+// order is still inside its window (AcknowledgementOverdue is strict After),
+// so APPROACHING; one nanosecond later it is OVERDUE.
+func TestSweep_PhaseAtTheBoundaries(t *testing.T) {
+	const lead = 2 * time.Hour
+	cases := []struct {
+		name  string
+		ackBy time.Time
+		lead  time.Duration
+		want  shared.AcknowledgementRiskPhase // "" = no event
+	}{
+		{"one ns before the lead", now().Add(lead + time.Nanosecond), lead, ""},
+		{"exactly at the lead", now().Add(lead), lead, shared.AcknowledgementRiskApproaching},
+		{"exactly at the deadline", now(), lead, shared.AcknowledgementRiskApproaching},
+		{"one ns past the deadline", now().Add(-time.Nanosecond), lead, shared.AcknowledgementRiskOverdue},
+		{"zero lead, exactly at the deadline", now(), 0, ""},
+		{"zero lead, one ns past the deadline", now().Add(-time.Nanosecond), 0, shared.AcknowledgementRiskOverdue},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFixture(true)
+			pub := &recordingPublisher{}
+			local := shared.LocalOrderId("ord-held")
+			o := networkorder.Rehydrate("po-b", "site-1", now().Add(48*time.Hour), tc.ackBy, now().Add(-20*time.Hour),
+				[]networkorder.Line{mustLine(t)}, networkorder.StateNew, &local)
+			if err := f.orders.Save(context.Background(), o); err != nil {
+				t.Fatalf("Save: %v", err)
+			}
+			sweep := &usecases.SweepAcknowledgementDeadlines{
+				Orders: f.orders, Events: pub, Clock: fixedClock{t: now()}, WarningLead: tc.lead,
+			}
+			if _, err := sweep.Execute(context.Background()); err != nil {
+				t.Fatalf("sweep: %v", err)
+			}
+			var got shared.AcknowledgementRiskPhase
+			switch len(pub.events) {
+			case 0:
+			case 1:
+				got = pub.events[0].(shared.AcknowledgementDeadlineAtRisk).Phase
+			default:
+				t.Fatalf("events = %d, want at most 1", len(pub.events))
+			}
+			if got != tc.want {
+				t.Fatalf("phase = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
