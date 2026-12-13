@@ -146,9 +146,22 @@ type NetworkOrderShipmentConfirmed struct {
 func (e NetworkOrderShipmentConfirmed) EventName() string     { return "NetworkOrderShipmentConfirmed" }
 func (e NetworkOrderShipmentConfirmed) OccurredAt() time.Time { return e.At }
 
+// AcknowledgementRiskPhase says where an at-risk order stands against its
+// acknowledgeBy instant (ADR 0040).
+type AcknowledgementRiskPhase string
+
+const (
+	// AcknowledgementRiskApproaching: still inside the window, within the
+	// warning lead (ACK_DEADLINE_WARNING_LEAD) of acknowledgeBy.
+	AcknowledgementRiskApproaching AcknowledgementRiskPhase = "APPROACHING"
+	// AcknowledgementRiskOverdue: past acknowledgeBy, still unanswered.
+	AcknowledgementRiskOverdue AcknowledgementRiskPhase = "OVERDUE"
+)
+
 // AcknowledgementDeadlineAtRisk is raised by SweepAcknowledgementDeadlines
-// for every order found still NEW past its acknowledgeBy instant (ADR
-// 0001 §6). It is a REPORTED FACT, not a state transition: the sweep
+// for every order found still NEW within the warning lead of, or past, its
+// acknowledgeBy instant (ADR 0001 §6 as amended by ADR 0040; Phase tells
+// the two apart). It is a REPORTED FACT, not a state transition: the sweep
 // itself never mutates the aggregate, and this event is expected to
 // re-fire on every pass for as long as the condition holds true — a
 // consumer must not treat it as edge-triggered. RejectOverdueOrders is
@@ -158,6 +171,7 @@ type AcknowledgementDeadlineAtRisk struct {
 	NetworkRef    NetworkRef
 	SiteId        SiteId
 	AcknowledgeBy time.Time
+	Phase         AcknowledgementRiskPhase
 	At            time.Time
 }
 
