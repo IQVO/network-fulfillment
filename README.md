@@ -259,7 +259,7 @@ What exists today:
 - **Packaging** — `Dockerfile`, `web/` (a Module Federation remote, ADR
   0010) and `charts/network-fulfillment/` (API, MCP, A2A, projector, reports and
   frontend Deployments, HPA per ADR 0006). The chart's Python tests live in
-  `charts/network-fulfillment/tests/`. It is deployed to the kind cluster by
+  `charts/network-fulfillment/tests/`. It is deployed to the k3s cluster by
   `warehouse-infra`, and Kong serves it at `/api/network-fulfillment`.
 - **Inbound loop: seller shipments in, receipts out** (ADR 0028). In live mode a
   ticker (`INBOUND_INTAKE_INTERVAL`) polls the Vendor API's inbound shipments of
@@ -357,7 +357,7 @@ docs/ddd/                      ddd-crew DDD artifact pack
 
 `NETWORK_MODE=live|stub` gates every outbound call to the network.
 It defaults to `stub`, and any unrecognised value is also treated as `stub`.
-The kind cluster, `e2e-tests` and CI run in `stub` and never need a
+The k3s cluster, `e2e-tests` and CI run in `stub` and never need a
 credential. (ADR 0009 §4 removed the earlier `sandbox` tier.)
 
 The layering is enforced as an executable test, not a convention:
@@ -566,7 +566,7 @@ Chart wiring is asserted by `charts/network-fulfillment/tests/`
 `test_credential_wiring.py`, `test_data_files.py`, `test_env_parity.py`,
 `test_kong_config.py`, `test_service_selectors.py`); `helm-lint` runs
 `ct lint` in CI and `chart-tests` runs the Python tests. Deployed to the
-kind cluster by `warehouse-infra`; Kong serves it at
+k3s cluster by `warehouse-infra`; Kong serves it at
 `/api/network-fulfillment`.
 
 ### Running the MCP server in Kubernetes
@@ -609,7 +609,7 @@ operator screens over this service's REST API. Standalone development:
 cd web && npm ci && npm run dev   # http://localhost:5188 (talks to :8080)
 ```
 
-Deployed to the kind cluster it is built into a static bundle and served by
+Deployed to the k3s cluster it is built into a static bundle and served by
 its own `nginx-unprivileged` pod at `/mfes/network-fulfillment/`
 (`web/Dockerfile`; Vite's `base` is `/mfes/network-fulfillment/`, which is
 how the Nginx web gateway routes it). The remote reads its API origin at

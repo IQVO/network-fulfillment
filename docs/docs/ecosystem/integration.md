@@ -129,7 +129,7 @@ order `SUBMITTED` for the next pass.
 
 Client: `internal/adapters/outbound/ordermanagement/planner.go`, wrapped by
 `breaker.go`. Base URL `ORDER_MANAGEMENT_URL` (default
-`http://localhost:8080`; the kind overlay sets
+`http://localhost:8080`; the k3s overlay sets
 `http://order-management.<apps namespace>.svc.cluster.local:80`).
 
 | Call | When | Body / meaning |
