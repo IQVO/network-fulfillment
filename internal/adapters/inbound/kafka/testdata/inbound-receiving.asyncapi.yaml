@@ -26,8 +26,10 @@ info:
     this service raises none (ADR 0022), so they are no longer declared. Read
     dock-scheduling's events instead.
     `ReceiptLineReceived` is the **handover event**: inventory-storage consumes
-    it and books `condition=Good` quantities into stock (ADR 0003); Damaged
-    quantities are recorded here and not booked.
+    it, books `condition=Good` quantities into stock (ADR 0003) and books
+    `Damaged` quantities as held stock (its ADR 0052). `ReceiptLineHeld`
+    (ADR 0029) declares Good units of a line held (`QC_PENDING` or
+    `SUSPECT`) after their handover, so they can leave usable stock.
 
     **Consumed (ADR 0003).** `ProductRegistered` from
     `warehouse.product-master.events` feeds the `known_skus` local copy
@@ -123,6 +125,7 @@ channels:
           - $ref: "#/components/messages/AsnLateForArrival"
           - $ref: "#/components/messages/ReceiptOpened"
           - $ref: "#/components/messages/ReceiptLineReceived"
+          - $ref: "#/components/messages/ReceiptLineHeld"
           - $ref: "#/components/messages/ReceiptCartonReceived"
           - $ref: "#/components/messages/CartonDiscrepancyRaised"
           - $ref: "#/components/messages/ReceiptClosed"
@@ -163,6 +166,7 @@ channels:
           - $ref: "#/components/messages/AsnLateForArrivalAnalytics"
           - $ref: "#/components/messages/ReceiptOpenedAnalytics"
           - $ref: "#/components/messages/ReceiptLineReceivedAnalytics"
+          - $ref: "#/components/messages/ReceiptLineHeldAnalytics"
           - $ref: "#/components/messages/ReceiptCartonReceivedAnalytics"
           - $ref: "#/components/messages/CartonDiscrepancyRaisedAnalytics"
           - $ref: "#/components/messages/ReceiptClosedAnalytics"
@@ -592,7 +596,9 @@ components:
         `type` = `com.warehouse.wms.inbound-receiving.receipt.ReceiptLineReceived`;
         subject = the receipt id, key = the ASN number. inventory-storage
         books `condition=Good` quantities with its ReceiveStock use case and
-        ignores `Damaged`; it dedupes on the CloudEvents `id`.
+        `Damaged` quantities as held stock (reason `DAMAGED`, its ADR 0052); it
+        dedupes on the CloudEvents `id`. A later hold of Good units is its own
+        fact, `ReceiptLineHeld` (ADR 0029).
       contentType: application/cloudevents+json
       tags:
         - name: receipt
@@ -618,6 +624,45 @@ components:
               quantity: 40
               condition: "Good"
               received_at: "2026-10-09T08:10:00Z"
+
+    ReceiptLineHeld:
+      x-no-consumer-reason: "none yet: inventory-storage will move the held Good units into held stock in a follow-up; no consumer is built on develop (ADR 0029)"
+      name: ReceiptLineHeld
+      title: Receipt line held
+      summary: Good units of a line, already handed over, are declared held.
+      description: |
+        `type` = `com.warehouse.wms.inbound-receiving.receipt.ReceiptLineHeld`;
+        subject = the receipt id, key = the ASN number (same partition as the
+        line's `ReceiptLineReceived`, so it follows it). Raised by the explicit
+        Hold command, never automatically (ADR 0023, ADR 0029). `quantity` is
+        the Good units held by THIS hold; each hold is its own fact, and the
+        receiving advice's `held_qty` is their sum. `reason` is `QC_PENDING`
+        or `SUSPECT`. Additive v1.
+      contentType: application/cloudevents+json
+      tags:
+        - name: receipt
+      payload:
+        $ref: "#/components/schemas/ReceiptLineHeldEvent"
+      examples:
+        - name: qc-pending
+          summary: 5 of the 40 good units of SKU-1 held pending a quality check.
+          payload:
+            specversion: "1.0"
+            id: "7c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f"
+            source: "/warehouse/inbound-receiving"
+            type: "com.warehouse.wms.inbound-receiving.receipt.ReceiptLineHeld"
+            subject: "rcpt-223e4567-e89b-12d3-a456-426614174000"
+            time: "2026-10-09T08:20:00Z"
+            datacontenttype: "application/json"
+            dataschema: "urn:warehouse:inbound-receiving:events:ReceiptLineHeld:v1"
+            data:
+              receipt_id: "rcpt-223e4567-e89b-12d3-a456-426614174000"
+              asn_number: "ASN-1001"
+              line_no: 1
+              sku: "SKU-1"
+              quantity: 5
+              reason: "QC_PENDING"
+              held_at: "2026-10-09T08:20:00Z"
 
     ReceiptCartonReceived:
       name: ReceiptCartonReceived
@@ -1245,6 +1290,37 @@ components:
               condition: "Good"
               received_at: "2026-10-09T08:10:00Z"
 
+    ReceiptLineHeldAnalytics:
+      name: ReceiptLineHeld
+      title: Receipt line held (analytics)
+      summary: Good units of a line are declared held, on the analytics stream.
+      description: "`type` = `com.warehouse.wms.inbound-receiving.receipt.ReceiptLineHeld` (the same as on the integration topic); dataschema `urn:warehouse:inbound-receiving:analytics:ReceiptLineHeld:v1`; payload equal to the integration payload."
+      contentType: application/cloudevents+json
+      tags:
+        - name: analytics
+      payload:
+        $ref: "#/components/schemas/ReceiptLineHeldEvent"
+      examples:
+        - name: analytics
+          summary: The analytics copy of the integration example (same id).
+          payload:
+            specversion: "1.0"
+            id: "7c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f"
+            source: "/warehouse/inbound-receiving"
+            type: "com.warehouse.wms.inbound-receiving.receipt.ReceiptLineHeld"
+            subject: "rcpt-223e4567-e89b-12d3-a456-426614174000"
+            time: "2026-10-09T08:20:00Z"
+            datacontenttype: "application/json"
+            dataschema: "urn:warehouse:inbound-receiving:analytics:ReceiptLineHeld:v1"
+            data:
+              receipt_id: "rcpt-223e4567-e89b-12d3-a456-426614174000"
+              asn_number: "ASN-1001"
+              line_no: 1
+              sku: "SKU-1"
+              quantity: 5
+              reason: "QC_PENDING"
+              held_at: "2026-10-09T08:20:00Z"
+
     ReceiptCartonReceivedAnalytics:
       name: ReceiptCartonReceived
       title: Receipt carton received
@@ -1737,6 +1813,24 @@ components:
                 pack_gtin: { type: string, description: Optional; the CASE GTIN when received as cases or from a homogeneous carton. }
                 cases: { type: integer, minimum: 1, description: Optional; cases booked; `quantity` stays eaches. }
                 sscc: { type: string, description: Optional; the carton the quantity came from. }
+
+    ReceiptLineHeldEvent:
+      allOf:
+        - $ref: "#/components/schemas/CloudEventEnvelope"
+        - type: object
+          properties:
+            data:
+              type: object
+              required: [receipt_id, asn_number, line_no, sku, quantity, reason, held_at]
+              properties:
+                receipt_id: { type: string }
+                asn_number: { type: string }
+                line_no: { type: integer, minimum: 1 }
+                sku: { type: string }
+                quantity: { type: integer, minimum: 1, description: The Good units held by this hold. }
+                reason: { type: string, enum: [QC_PENDING, SUSPECT] }
+                owner_ref: { type: string, description: Optional; omitted for fleet-owned stock. }
+                held_at: { type: string, format: date-time }
 
     ReceiptCartonReceivedEvent:
       allOf:
