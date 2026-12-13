@@ -43,7 +43,16 @@ earlier; it does not open a second one.
 ## Consequences
 
 - An operator sees an unanswered order up to 2h before its window closes, while acknowledging it is still possible.
-- exception-management opens its case up to the lead earlier and touches it once per sweep pass inside the lead
-  window; no second case per order. Reading `phase` there is optional and needs a pin refresh of this AsyncAPI.
-- More events per order: about `lead / SWEEP_INTERVAL` extra fires (24 with the chart's 5m interval).
+- exception-management opens its case up to the lead earlier and only touches it on every later pass (occurrence
+  count and last-seen time; no second case per order). The case keeps the payload it was opened with, so a case
+  opened inside the lead carries `phase: APPROACHING` and exception-management does not show when the order goes
+  OVERDUE. A RESOLVED case is never reopened by a later fire: if an operator resolves the APPROACHING case and the
+  order then misses its window, the miss does not reach exception-management. Before this ADR the one case always
+  meant "missed". Follow-up in exception-management (not in this context): refresh the payload or escalate the
+  case when `phase` turns OVERDUE. Reading `phase` there needs a pin refresh of this AsyncAPI.
+- More events per unanswered order: about `lead / SWEEP_INTERVAL` extra fires before the deadline, so 120 at the
+  binary's 1m default and 24 at the chart's 5m, each an outbox row on both topics and an exception-management touch.
+- The sweep counts `Approaching` and `Overdue` apart; the worker logs WARN `acknowledgement deadlines missed` only
+  for overdue orders and INFO `acknowledgement deadlines approaching` inside the lead, so an alert on the WARN still
+  means a missed SLA.
 - `ACK_DEADLINE_WARNING_LEAD=0` is the rollback switch.
