@@ -8,7 +8,7 @@ sidebar_label: Troubleshooting
 
 Symptom, cause, check, fix. Every row comes from a failure path in the code
 on `develop` (file named in the cause) or from a scenario tagged
-`@known-bug` in `features/` (none is tagged today). Commands assume the kind cluster; replace
+`@known-bug` in `features/` (none is tagged today). Commands assume the k3s cluster; replace
 `<ns>` with the apps namespace.
 
 Quick checks first:
@@ -24,7 +24,7 @@ curl -s http://localhost:8000/api/network-fulfillment/network-orders
 | Symptom | Cause | Check | Fix |
 | --- | --- | --- | --- |
 | Pod restarts with exit code 143 while booting | The kubelet killed a pod that had not started listening yet. Migrations and the DB ping run before the listener, and the first dial in an Istio pod is reset about 10 s after start (ADR 0011). | `kubectl describe pod`: liveness/startup probe failures; logs show `retrying op="run migrations"` | Keep the chart's `startupProbe` (60 s). Do not shorten it below the boot retry (15 s of waits plus attempt time). |
-| Exit 1 with `cannot wire order repository` | Postgres is unreachable or rejects the login after 5 attempts (`cmd/netfulfil/database.go`). There is no in-memory fallback (ADR 0025). | The `err` field: `connection refused`, `password authentication failed`, ... | Fix the DSN or the database. In kind, a role added to an already-initialised Postgres was never created: create it by hand as `warehouse-infra`'s `terraform/network-fulfillment.tf` describes. |
+| Exit 1 with `cannot wire order repository` | Postgres is unreachable or rejects the login after 5 attempts (`cmd/netfulfil/database.go`). There is no in-memory fallback (ADR 0025). | The `err` field: `connection refused`, `password authentication failed`, ... | Fix the DSN or the database. In k3s, a role added to an already-initialised Postgres was never created: create it by hand as `warehouse-infra`'s `terraform/network-fulfillment.tf` describes. |
 | Several replicas crash-loop at the same time with `pq: unnamed prepared statement does not exist` or a statement timeout during migrations | Migrations run through PgBouncer in transaction mode, where `golang-migrate`'s advisory lock does not hold (ADR 0007). | Is `MIGRATIONS_DATABASE_URL` set in the pod? (`optional: true` in the chart, so a Secret without the key is silent.) | Add a direct DSN under `MIGRATIONS_DATABASE_URL` in the database Secret. |
 | Exit 1 with `invalid configuration` naming `NETWORK_BASE_URL` and/or `NETWORK_VENDOR_ID` | `NETWORK_MODE=live` without them (one error names every missing one; `cmd/netfulfil/config.go`) | The log's `error` | Set both, or use `stub`. |
 | Exit 1 with `cannot wire network gateway` | `NETWORK_MODE=live` and the gateway refused its configuration (for example a malformed `NETWORK_BASE_URL`). `internal/adapters/outbound/retailnetwork/client.go` | The log's `mode` and `err` | Fix the value. |
