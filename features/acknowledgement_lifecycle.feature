@@ -23,6 +23,30 @@ Feature: Acknowledgement lifecycle
     And the domain event "NetworkOrderAcknowledged" was published 1 time for "po-1"
 
   @bdd
+  Scenario: A release order-management fails is retried by the release pass, never cancelled
+    Given a network order "po-1" in state "SUBMITTED"
+    And order-management fails to release held orders
+    When the acknowledgement reconciliation runs
+    And I request network order "po-1"
+    Then the network order state is "ACKNOWLEDGED"
+    And the hold of network order "po-1" is open
+    And order-management had 0 held orders released
+    When order-management releases held orders again
+    And the held-order release pass runs
+    Then the hold of network order "po-1" is settled as "RELEASED"
+    And order-management had 1 held order released
+    And order-management had 0 held orders cancelled
+    And the domain event "NetworkOrderAcknowledged" was published 1 time for "po-1"
+
+  @bdd
+  Scenario: A released hold is not released again by the next pass
+    Given a network order "po-1" in state "SUBMITTED"
+    When the acknowledgement reconciliation runs
+    And the held-order release pass runs
+    Then the hold of network order "po-1" is settled as "RELEASED"
+    And order-management had 1 held order released
+
+  @bdd
   Scenario: A submission the network has not settled leaves the order SUBMITTED and the hold in place
     Given a network order "po-1" in state "SUBMITTED"
     And the network has not yet settled the submission for "po-1"

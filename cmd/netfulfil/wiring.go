@@ -237,13 +237,15 @@ func wireOrphanHoldSweep(get envFunc, orders ports.NetworkOrderRepo,
 }
 
 // wireReconcile builds the submitted-order reconciliation use case
-// (ADR 0001 §5), on the Postgres UnitOfWork.
+// (ADR 0001 §5), on the Postgres UnitOfWork, counting and logging the release
+// that follows each acknowledgement (ADR 0039).
 func wireReconcile(
 	orders ports.NetworkOrderRepo,
 	gateway ports.NetworkGateway,
 	planner ports.FulfillmentPlanner,
 	events ports.EventPublisher,
 	pool *pgxpool.Pool,
+	logger *slog.Logger,
 ) *usecases.ReconcileSubmittedOrders {
 	return &usecases.ReconcileSubmittedOrders{
 		Orders:     orders,
@@ -252,6 +254,8 @@ func wireReconcile(
 		Events:     events,
 		Clock:      system.Clock{},
 		UnitOfWork: postgres.NewUnitOfWork(pool),
+		Metrics:    telemetry.NewHoldReleaseMetrics(nil),
+		Logger:     logger,
 	}
 }
 

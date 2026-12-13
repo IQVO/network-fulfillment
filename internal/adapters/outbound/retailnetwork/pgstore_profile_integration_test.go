@@ -347,10 +347,22 @@ func TestMigrations_FreshDatabaseUpAllDownOneStepUpAgain(t *testing.T) {
 		t.Fatal("after Up the pending-shipment columns and their index must exist (migration 0015)")
 	}
 
-	// The newest step down is 0015: it takes only the pending-shipment columns,
+	// The newest step down is 0016: it takes only the RELEASED hold outcome and
+	// the unreleased-holds index (its own test pins both); every column of
+	// 0015 survives. top is then rebased to 0015.
+	p.step(-1)
+	if got := p.version(); got != top-1 {
+		t.Fatalf("version after stepping 0016 down = %d, want %d", got, top-1)
+	}
+	if p.pendingShipmentColumns() != 4 {
+		t.Fatal("after 0016's down the 0015 pending-shipment columns must survive")
+	}
+	top--
+
+	// The next step down is 0015: it takes only the pending-shipment columns,
 	// their CHECKs and their index with it, and back up they return. The walk
 	// below then starts from 0014 (top is rebased to it) and finishes by
-	// bringing 0015 up again.
+	// bringing 0015 and 0016 up again.
 	p.step(-1)
 	if got := p.version(); got != top-1 {
 		t.Fatalf("version after stepping 0015 down = %d, want %d", got, top-1)
@@ -469,6 +481,11 @@ func TestMigrations_FreshDatabaseUpAllDownOneStepUpAgain(t *testing.T) {
 	}
 	if p.pendingShipmentColumns() != 4 {
 		t.Fatal("after the sixth up the pending-shipment columns and index must exist again")
+	}
+
+	p.step(1)
+	if got := p.version(); got != top+2 {
+		t.Fatalf("version after the seventh up = %d, want %d (0016 again)", got, top+2)
 	}
 }
 

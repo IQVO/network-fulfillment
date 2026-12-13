@@ -108,6 +108,13 @@ func (r *NetworkOrderRepo) writeOrder(ctx context.Context, tx pgx.Tx, o *network
 		pendingRef, pendingCount, pendingNotedAt = &p.ShipmentRef, &p.PackageCount, &p.NotedAt
 	}
 
+	// The last failed release of a committed hold (migration 0016); NULL until
+	// one fails, which puts the hold first in the release pass.
+	var releaseAttemptedAt *time.Time
+	if at := o.HoldReleaseAttemptedAt(); !at.IsZero() {
+		releaseAttemptedAt = &at
+	}
+
 	// The row is written at the NEXT version ($10 + 1) on both branches:
 	// the update takes the row from the loaded version ($10) to loaded+1,
 	// and an insert starts the row at loaded+1 — so the version RETURNed
@@ -129,9 +136,9 @@ func (r *NetworkOrderRepo) writeOrder(ctx context.Context, tx pgx.Tx, o *network
 			network_ref, site_id, required_ship_by, acknowledge_by,
 			state, local_order_id, received_at, hold_outcome, hold_settled_at,
 			pending_shipment_ref, pending_package_count, pending_shipment_noted_at,
-			aggregate_version
+			hold_release_attempted_at, aggregate_version
 		)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $12, $13, $14, $10 + 1)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $12, $13, $14, $15, $10 + 1)
 		ON CONFLICT (network_ref) DO UPDATE SET
 			state = EXCLUDED.state,
 			local_order_id = EXCLUDED.local_order_id,
@@ -140,6 +147,7 @@ func (r *NetworkOrderRepo) writeOrder(ctx context.Context, tx pgx.Tx, o *network
 			pending_shipment_ref = EXCLUDED.pending_shipment_ref,
 			pending_package_count = EXCLUDED.pending_package_count,
 			pending_shipment_noted_at = EXCLUDED.pending_shipment_noted_at,
+			hold_release_attempted_at = EXCLUDED.hold_release_attempted_at,
 			aggregate_version = network_orders.aggregate_version + 1
 		WHERE network_orders.aggregate_version = $10 OR NOT $11
 		RETURNING aggregate_version
@@ -148,6 +156,7 @@ func (r *NetworkOrderRepo) writeOrder(ctx context.Context, tx pgx.Tx, o *network
 		string(o.State()), localOrderId, o.ReceivedAt(), holdOutcome, holdSettledAt,
 		o.Version(), o.LoadedFromStorage(),
 		pendingRef, pendingCount, pendingNotedAt,
+		releaseAttemptedAt,
 	).Scan(&rowVersion)
 	if errors.Is(err, pgx.ErrNoRows) {
 		// The WHERE rejected the update: the stored row moved on to a
@@ -169,7 +178,8 @@ func (r *NetworkOrderRepo) FindByRef(ctx context.Context, ref shared.NetworkRef)
 	row := r.pool.QueryRow(ctx, `
 		SELECT site_id, required_ship_by, acknowledge_by, state, local_order_id, received_at,
 		       hold_outcome, hold_settled_at, aggregate_version,
-		       pending_shipment_ref, pending_package_count, pending_shipment_noted_at
+		       pending_shipment_ref, pending_package_count, pending_shipment_noted_at,
+		       hold_release_attempted_at
 		FROM network_orders WHERE network_ref = $1
 	`, string(ref))
 
@@ -225,9 +235,10 @@ func (r *NetworkOrderRepo) scanOrder(ctx context.Context, ref shared.NetworkRef,
 		pendingRef      *string
 		pendingCount    *int
 		pendingNotedAt  *time.Time
+		attemptedAt     *time.Time
 	)
 	if err := row.Scan(&siteId, &requiredShipBy, &acknowledgeBy, &stateRaw, &localOrderIdRaw, &receivedAt,
-		&holdOutcomeRaw, &holdSettledAt, &version, &pendingRef, &pendingCount, &pendingNotedAt); err != nil {
+		&holdOutcomeRaw, &holdSettledAt, &version, &pendingRef, &pendingCount, &pendingNotedAt, &attemptedAt); err != nil {
 		return nil, err
 	}
 
@@ -273,6 +284,9 @@ func (r *NetworkOrderRepo) scanOrder(ctx context.Context, ref shared.NetworkRef,
 		o.RestorePendingShipment(networkorder.PendingShipment{
 			ShipmentRef: *pendingRef, PackageCount: *pendingCount, NotedAt: *pendingNotedAt,
 		})
+	}
+	if attemptedAt != nil {
+		o.RestoreHoldReleaseAttempt(*attemptedAt)
 	}
 	return o, nil
 }

@@ -75,6 +75,10 @@ func TestReconcile_SuccessConfirmsAndReleases(t *testing.T) {
 	if got := f.planner.calls; !equal(got, []string{"release"}) {
 		t.Fatalf("planner calls = %v, want [release]", got)
 	}
+	// The 2xx is recorded: no later pass releases this hold again.
+	if o.HoldOutcome() != networkorder.HoldReleased || o.ReleasePending() {
+		t.Fatalf("hold outcome = %q, want RELEASED", o.HoldOutcome())
+	}
 }
 
 // fakeReconcileGateway wraps the stub gateway's PollDemand/Submit* calls

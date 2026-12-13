@@ -3,6 +3,7 @@ package usecases
 import (
 	"context"
 	"fmt"
+	"log/slog"
 
 	"github.com/claudioed/network-fulfillment/internal/application/contract"
 	"github.com/claudioed/network-fulfillment/internal/application/ports"
@@ -30,6 +31,11 @@ type ReconcileSubmittedOrders struct {
 	// UnitOfWork brackets Save+Publish atomically (transactional
 	// outbox), same convention as every other use case here. Optional.
 	UnitOfWork ports.UnitOfWork
+	// Metrics counts how the release after the acknowledgement ended
+	// (ADR 0039). Optional.
+	Metrics ports.HoldReleaseMetrics
+	// Logger reports a failed release. Optional: nil uses slog.Default.
+	Logger *slog.Logger
 }
 
 // ReconcileResult reports what one pass did.
@@ -88,7 +94,8 @@ func (uc *ReconcileSubmittedOrders) Execute(ctx context.Context) (ReconcileResul
 // is saved ACKNOWLEDGED, and NetworkOrderAcknowledged published, in one
 // atomic scope (ADR 0016) BEFORE the held order is released, so a crash
 // between the two leaves a recoverable record (the order already reads
-// ACKNOWLEDGED, its event already enqueued) rather than an ambiguous one.
+// ACKNOWLEDGED with its hold open, its event already enqueued) that
+// ReleaseAcknowledgedHolds picks up (ADR 0039).
 // confirm settles one order on a fresh load, retrying the whole
 // load-mutate-save cycle on a version conflict (migration 0013): the
 // verdict was fetched above, but the row may have moved since — e.g. the
@@ -129,8 +136,14 @@ func (uc *ReconcileSubmittedOrders) confirmOne(ctx context.Context, o *networkor
 	}); err != nil {
 		return err
 	}
-	if local := o.LocalOrderId(); local != nil {
-		return uc.Planner.ReleaseHeldOrder(ctx, *local)
+	// The acknowledgement is committed, so a failed release no longer fails
+	// this order: it is logged and counted, its hold stays open and
+	// ReleaseAcknowledgedHolds retries it (ADR 0039). A 2xx records RELEASED.
+	if o.ReleasePending() {
+		holdReleaser{
+			Orders: uc.Orders, Planner: uc.Planner, Clock: uc.Clock,
+			UnitOfWork: uc.UnitOfWork, Metrics: uc.Metrics, Logger: uc.Logger,
+		}.release(ctx, o.NetworkRef(), *o.LocalOrderId())
 	}
 	return nil
 }

@@ -155,3 +155,45 @@ func TestCancelHeldOrder_IsNotReadThroughTheTable(t *testing.T) {
 		t.Fatalf("err = %v, want the already-released sentinel and no RefusalError", err)
 	}
 }
+
+// TestReleaseHeldOrder_TerminalAnswersCarryTheContractSentinels: the two
+// release refusals that a retry can never turn into a release are named for
+// the application, which settles them instead of retrying (ADR 0039).
+// order-not-held is RETRYABLE at order-management for the key, but its cause
+// (the order was not raised held) does not change. The refusal stays readable.
+func TestReleaseHeldOrder_TerminalAnswersCarryTheContractSentinels(t *testing.T) {
+	cases := []struct {
+		name              string
+		status            int
+		slug              string
+		notFound, notHeld bool
+	}{
+		{"order-not-found", http.StatusNotFound, "order-not-found", true, false},
+		{"order-not-held", http.StatusConflict, "order-not-held", false, true},
+		{"concurrent-modification stays a retry", http.StatusConflict, "concurrent-modification", false, false},
+		{"a 404 without the slug is not a verdict", http.StatusNotFound, "", false, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				if tc.slug == "" {
+					w.WriteHeader(tc.status)
+					return
+				}
+				refusalBody(w, tc.status, tc.slug)
+			}))
+			t.Cleanup(srv.Close)
+			err := ordermanagement.NewPlanner(srv.URL, srv.Client()).ReleaseHeldOrder(context.Background(), "ord-1")
+			if got := errors.Is(err, contract.ErrHeldOrderNotFound); got != tc.notFound {
+				t.Fatalf("errors.Is(ErrHeldOrderNotFound) = %v, want %v (err=%v)", got, tc.notFound, err)
+			}
+			if got := errors.Is(err, contract.ErrHeldOrderNotHeld); got != tc.notHeld {
+				t.Fatalf("errors.Is(ErrHeldOrderNotHeld) = %v, want %v (err=%v)", got, tc.notHeld, err)
+			}
+			var refused *ordermanagement.RefusalError
+			if tc.slug != "" && (!errors.As(err, &refused) || refused.Problem != tc.slug) {
+				t.Fatalf("err = %v, want the *RefusalError kept", err)
+			}
+		})
+	}
+}

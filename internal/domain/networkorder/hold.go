@@ -14,7 +14,7 @@ import (
 
 // HoldOutcome says how an order-management hold ended, as far as THIS context
 // has confirmed it. The zero value means the hold is open: raised, and neither
-// a cancel nor a found-released has been confirmed.
+// a cancel, a release nor a found-released has been confirmed.
 type HoldOutcome string
 
 const (
@@ -26,6 +26,11 @@ const (
 	// order was already released (its BR6). Someone committed it to the
 	// floor, so it is not an orphan and is never retried.
 	HoldAlreadyReleased HoldOutcome = "ALREADY_RELEASED"
+
+	// HoldReleased: this context committed the order (ACKNOWLEDGED) and
+	// order-management confirmed the release with a 2xx. The hold is on the
+	// floor and is never released again.
+	HoldReleased HoldOutcome = "RELEASED"
 )
 
 var (
@@ -37,6 +42,10 @@ var (
 
 	// ErrHoldAlreadySettled rejects a second outcome: the first one stands.
 	ErrHoldAlreadySettled = errors.New("the order-management hold is already settled")
+
+	// ErrHoldNotPendingRelease rejects noting a failed release on an order
+	// whose hold is not pending release (see ReleasePending).
+	ErrHoldNotPendingRelease = errors.New("the order-management hold is not pending release")
 )
 
 // ParseHoldOutcome validates a persisted outcome string. Matching is exact,
@@ -47,6 +56,9 @@ func ParseHoldOutcome(value string) (HoldOutcome, error) {
 	}
 	if value == string(HoldAlreadyReleased) {
 		return HoldAlreadyReleased, nil
+	}
+	if value == string(HoldReleased) {
+		return HoldReleased, nil
 	}
 	return "", ErrUnknownHoldOutcome
 }
@@ -120,6 +132,19 @@ func (o *NetworkOrder) HoldOrphaned(now time.Time, grace time.Duration) bool {
 	return now.After(o.acknowledgeBy.Add(grace))
 }
 
+// ReleasePending reports whether the hold of a committed order still has to be
+// released: it is recorded, has no outcome, and the order is ACKNOWLEDGED or
+// CONFIRMED. The release that follows the acknowledgement can fail after the
+// order is already saved ACKNOWLEDGED; this is what lets a later pass find it.
+// HoldOrphaned never selects these orders, so a committed hold is released,
+// never cancelled.
+func (o *NetworkOrder) ReleasePending() bool {
+	if !o.HoldOpen() {
+		return false
+	}
+	return o.state == StateAcknowledged || o.state == StateConfirmed
+}
+
 // CommittedLocalOrderId is the local order the READ surfaces (REST, MCP) may
 // show: the hold of an order this context has committed to (SUBMITTED or
 // later, never REJECTED). The id is recorded earlier (NEW) and kept later
@@ -135,6 +160,29 @@ func (o *NetworkOrder) CommittedLocalOrderId() *shared.LocalOrderId {
 	}
 	id := *o.localOrderId
 	return &id
+}
+
+// HoldReleaseAttemptedAt is when the last failed release of this order's hold
+// was recorded, or the zero time when none failed yet.
+func (o *NetworkOrder) HoldReleaseAttemptedAt() time.Time { return o.holdReleaseAttemptedAt }
+
+// NoteFailedRelease records that a release of the hold failed at the given
+// instant. The release pass takes the holds never attempted first, then the
+// least recently attempted, so a hold that fails on every attempt moves to the
+// back instead of keeping the head of the list. Only a hold still pending
+// release can note one: a settled hold has nothing left to retry.
+func (o *NetworkOrder) NoteFailedRelease(at time.Time) error {
+	if !o.ReleasePending() {
+		return ErrHoldNotPendingRelease
+	}
+	o.holdReleaseAttemptedAt = at
+	return nil
+}
+
+// RestoreHoldReleaseAttempt rebuilds the persisted instant of the last failed
+// release. Only a repository should call it.
+func (o *NetworkOrder) RestoreHoldReleaseAttempt(at time.Time) {
+	o.holdReleaseAttemptedAt = at
 }
 
 // RestoreHold rebuilds a persisted hold outcome. Only a repository should

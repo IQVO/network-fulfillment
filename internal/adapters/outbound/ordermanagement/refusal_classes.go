@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/claudioed/network-fulfillment/internal/adapters/outbound/replayclass"
+	"github.com/claudioed/network-fulfillment/internal/application/contract"
 )
 
 // The anti-corruption layer's reading of order-management's refusals (ADR 0037).
@@ -89,6 +90,26 @@ func asRefusal(err error) error {
 	case http.StatusBadRequest, http.StatusNotFound, http.StatusConflict, http.StatusUnprocessableEntity:
 		slug, detail := replayclass.ProblemOf(status.body)
 		return &RefusalError{Status: status.code, Problem: slug, Detail: detail, Released: heldOrderRefusals.Retryable(slug), cause: err}
+	}
+	return err
+}
+
+// releaseAnswer names the two release refusals a retry can never turn into a
+// release (ADR 0039) with the contract sentinels, keeping the RefusalError in
+// the chain: order-not-found (the order is gone) and order-not-held (it was not
+// raised held, so its lines release at allocation; RETRYABLE at the callee for
+// the key, but its cause never changes). Only the slug decides: a 404 without a
+// problem document may be a proxy and is no verdict about the order.
+func releaseAnswer(err error) error {
+	var refused *RefusalError
+	if !errors.As(err, &refused) {
+		return err
+	}
+	switch refused.Problem {
+	case "order-not-found":
+		return fmt.Errorf("%w: %w", contract.ErrHeldOrderNotFound, err)
+	case "order-not-held":
+		return fmt.Errorf("%w: %w", contract.ErrHeldOrderNotHeld, err)
 	}
 	return err
 }

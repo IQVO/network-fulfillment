@@ -82,7 +82,7 @@ func TestNetworkOrderRepo_HoldOutcomeRoundTrips(t *testing.T) {
 	ctx := context.Background()
 
 	settled := time.Now().UTC().Truncate(time.Microsecond)
-	for _, outcome := range []networkorder.HoldOutcome{networkorder.HoldCancelled, networkorder.HoldAlreadyReleased} {
+	for _, outcome := range []networkorder.HoldOutcome{networkorder.HoldCancelled, networkorder.HoldAlreadyReleased, networkorder.HoldReleased} {
 		ref := uniqueRef("outcome-" + string(outcome))
 		if err := repo.Save(ctx, rehydratedWithHold(t, ref, networkorder.StateRejected, "ord-1", outcome, settled)); err != nil {
 			t.Fatalf("Save: %v", err)
@@ -175,5 +175,116 @@ func TestNetworkOrderRepo_ListOpenHoldsReturnsOnlyOpenHoldsOfDecidedOrOverdueCan
 		if o.LocalOrderId() == nil || !o.HoldOpen() {
 			t.Fatalf("listed order %s must carry an open hold", o.NetworkRef())
 		}
+	}
+}
+
+// TestNetworkOrderRepo_ListUnreleasedHolds: the release pass's candidates are
+// the committed orders (ACKNOWLEDGED, CONFIRMED) whose hold is recorded and has
+// no outcome, oldest acknowledgement deadline first, at most limit.
+func TestNetworkOrderRepo_ListUnreleasedHolds(t *testing.T) {
+	pool := newDB(t)
+	repo := postgres.NewNetworkOrderRepo(pool)
+	ctx := context.Background()
+
+	settled := time.Now().UTC().Truncate(time.Microsecond)
+	var want []string
+	seed := func(name string, state networkorder.State, id string, outcome networkorder.HoldOutcome, listed bool) {
+		ref := uniqueRef("unreleased-" + name)
+		if err := repo.Save(ctx, rehydratedWithHold(t, ref, state, id, outcome, settled)); err != nil {
+			t.Fatalf("seed %s: %v", name, err)
+		}
+		if listed {
+			want = append(want, string(ref))
+		}
+	}
+	seed("acknowledged-open", networkorder.StateAcknowledged, "ord-1", "", true)
+	seed("confirmed-open", networkorder.StateConfirmed, "ord-2", "", true)
+	seed("acknowledged-released", networkorder.StateAcknowledged, "ord-3", networkorder.HoldReleased, false)
+	seed("confirmed-already-released", networkorder.StateConfirmed, "ord-4", networkorder.HoldAlreadyReleased, false)
+	seed("acknowledged-no-hold", networkorder.StateAcknowledged, "", "", false)
+	seed("new-open", networkorder.StateNew, "ord-5", "", false)
+	seed("submitted-open", networkorder.StateSubmitted, "ord-6", "", false)
+	seed("rejected-open", networkorder.StateRejected, "ord-7", "", false)
+
+	got, err := repo.ListUnreleasedHolds(ctx, 100)
+	if err != nil {
+		t.Fatalf("ListUnreleasedHolds: %v", err)
+	}
+	var gotRefs []string
+	for _, o := range got {
+		gotRefs = append(gotRefs, string(o.NetworkRef()))
+		if !o.ReleasePending() {
+			t.Fatalf("listed order %s must be pending release", o.NetworkRef())
+		}
+	}
+	sort.Strings(gotRefs)
+	sort.Strings(want)
+	if len(gotRefs) != len(want) || (len(want) > 0 && gotRefs[0] != want[0]) || gotRefs[len(gotRefs)-1] != want[len(want)-1] {
+		t.Fatalf("ListUnreleasedHolds = %v, want %v", gotRefs, want)
+	}
+
+	one, err := repo.ListUnreleasedHolds(ctx, 1)
+	if err != nil || len(one) != 1 {
+		t.Fatalf("ListUnreleasedHolds(1) = %d rows, %v; want 1", len(one), err)
+	}
+	if none, err := repo.ListUnreleasedHolds(ctx, 0); err != nil || len(none) != 0 {
+		t.Fatalf("ListUnreleasedHolds(0) = %d rows, %v; want none", len(none), err)
+	}
+}
+
+// TestNetworkOrderRepo_ListUnreleasedHoldsPutsFailedAttemptsLast: a noted
+// failed release round-trips through hold_release_attempted_at, and the pass
+// lists every hold never attempted before the attempted ones, the least
+// recently failed first (ORDER BY hold_release_attempted_at NULLS FIRST,
+// acknowledge_by, network_ref), so a hold refused on every attempt cannot
+// keep the head of a capped pass.
+func TestNetworkOrderRepo_ListUnreleasedHoldsPutsFailedAttemptsLast(t *testing.T) {
+	pool := newDB(t)
+	repo := postgres.NewNetworkOrderRepo(pool)
+	ctx := context.Background()
+
+	settled := time.Now().UTC().Truncate(time.Microsecond)
+	failedLate := uniqueRef("attempt-failed-late")
+	failedEarly := uniqueRef("attempt-failed-early")
+	fresh := uniqueRef("attempt-never")
+	for _, ref := range []shared.NetworkRef{failedLate, failedEarly, fresh} {
+		if err := repo.Save(ctx, rehydratedWithHold(t, ref, networkorder.StateAcknowledged, "ord-"+string(ref), "", settled)); err != nil {
+			t.Fatalf("seed %s: %v", ref, err)
+		}
+	}
+	note := func(ref shared.NetworkRef, at time.Time) {
+		o, err := repo.FindByRef(ctx, ref)
+		if err != nil || o == nil {
+			t.Fatalf("FindByRef(%s) = %v, %v", ref, o, err)
+		}
+		if err := o.NoteFailedRelease(at); err != nil {
+			t.Fatalf("NoteFailedRelease: %v", err)
+		}
+		if err := repo.Save(ctx, o); err != nil {
+			t.Fatalf("Save noted %s: %v", ref, err)
+		}
+	}
+	note(failedEarly, settled.Add(time.Minute))
+	note(failedLate, settled.Add(2*time.Minute))
+
+	back, err := repo.FindByRef(ctx, failedLate)
+	if err != nil || !back.HoldReleaseAttemptedAt().Equal(settled.Add(2*time.Minute)) {
+		t.Fatalf("attempted at round trip = %v, %v; want %v", back.HoldReleaseAttemptedAt(), err, settled.Add(2*time.Minute))
+	}
+
+	got, err := repo.ListUnreleasedHolds(ctx, 1000)
+	if err != nil {
+		t.Fatalf("ListUnreleasedHolds: %v", err)
+	}
+	mine := map[shared.NetworkRef]bool{failedLate: true, failedEarly: true, fresh: true}
+	var order []shared.NetworkRef
+	for _, o := range got {
+		if mine[o.NetworkRef()] {
+			order = append(order, o.NetworkRef())
+		}
+	}
+	want := []shared.NetworkRef{fresh, failedEarly, failedLate}
+	if len(order) != len(want) || order[0] != want[0] || order[1] != want[1] || order[2] != want[2] {
+		t.Fatalf("release order = %v, want %v", order, want)
 	}
 }
