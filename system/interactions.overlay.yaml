@@ -372,7 +372,7 @@ interactions:
         - { kind: schedule, ref: runReconcile, actor: system }
       purpose: "Release the held order to the floor once the network confirmed the acknowledgement."
       criticality: blocking
-      onFailure: "the order is ACKNOWLEDGED but its held order is not released and the pass moves on"
+      onFailure: "the order is ACKNOWLEDGED with its hold open; the failure is logged and counted and ReleaseAcknowledgedHolds retries it (ADR 0039)"
   - id: reconcile-submitted-orders-call-cancel-order
     technology: rest
     operation:
@@ -389,6 +389,24 @@ interactions:
       purpose: "Cancel the held order of an acknowledgement the network refused."
       criticality: blocking
       onFailure: "the rejection is not recorded and is retried on the next pass"
+
+  # --- ReleaseAcknowledgedHolds (ADR 0039)
+  - id: release-acknowledged-holds-call-release-held-order
+    technology: rest
+    operation:
+      asset: order-management/openapi
+      id: releaseHeldOrder
+      effect: write
+      rest: { method: POST, path: "/orders/{id}/releases" }
+    business:
+      capability: network-demand.acknowledgement
+      process: acknowledgement-reconciliation
+      useCase: ReleaseAcknowledgedHolds
+      triggers:
+        - { kind: schedule, ref: runReleaseHolds, actor: system }
+      purpose: "Retry the release of a committed order's hold whose first release was not confirmed, under the same Idempotency-Key."
+      criticality: blocking
+      onFailure: "the hold stays open and is retried on the next pass; order-not-found and order-not-held are recorded and never retried"
 
   # --- RejectOverdueOrders
   - id: reject-overdue-orders-publish-network-order-rejected

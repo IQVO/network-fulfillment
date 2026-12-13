@@ -153,6 +153,10 @@ type NetworkOrder struct {
 	holdOutcome   HoldOutcome
 	holdSettledAt time.Time
 
+	// holdReleaseAttemptedAt is when the last failed release of a committed
+	// order's hold was noted (ADR 0039, see hold.go). Zero until one fails.
+	holdReleaseAttemptedAt time.Time
+
 	// pendingShipment is a shipment confirmation that arrived while the order
 	// was still SUBMITTED, kept until the order is ACKNOWLEDGED and it can be
 	// confirmed (ADR 0014 addendum D7, see pending_shipment.go). Nil when none.

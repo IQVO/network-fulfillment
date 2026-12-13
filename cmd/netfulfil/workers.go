@@ -112,6 +112,31 @@ func runReconcile(get envFunc, ctx context.Context, reconcile *usecases.Reconcil
 	}
 }
 
+// runReleaseHolds drives the pass that retries the release of a committed
+// order's hold (ADR 0039) on POLL_INTERVAL, like runReconcile: the reconcile
+// pass is what commits an order and makes its first release attempt, so this
+// is its retry at the same cadence. It is always on; each pass releases at most
+// HOLD_RELEASE_BATCH holds.
+func runReleaseHolds(get envFunc, ctx context.Context, releaseHolds *usecases.ReleaseAcknowledgedHolds, logger *slog.Logger) {
+	ticker := time.NewTicker(pollInterval(get))
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			res, err := releaseHolds.Execute(ctx)
+			if err != nil {
+				logger.Error("held-order release pass failed", "err", err)
+				continue
+			}
+			if res.Released > 0 || res.Failed > 0 || res.Terminal > 0 {
+				logger.Info("held orders released", "examined", res.Examined, "released", res.Released, "failed", res.Failed, "terminal", res.Terminal)
+			}
+		}
+	}
+}
+
 // runConfirmPending drives the pass that confirms the shipments noted before
 // their order was ACKNOWLEDGED (ADR 0014 addendum D7), on POLL_INTERVAL like
 // runReconcile: the reconcile pass is what makes such an order confirmable, so

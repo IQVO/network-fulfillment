@@ -154,10 +154,11 @@ func (p *Planner) RaiseHeldOrder(ctx context.Context, req contract.HeldOrderRequ
 // ReleaseHeldOrder creates the release transition resource
 // (POST /orders/{id}/releases, fleet REST guideline 1.4). Every POST to
 // order-management carries an Idempotency-Key; it is derived from the local
-// order id so a retried release replays the first answer.
+// order id so a retried release replays the first answer. order-not-found and
+// order-not-held come back as the contract sentinels (releaseAnswer).
 func (p *Planner) ReleaseHeldOrder(ctx context.Context, id shared.LocalOrderId) error {
 	headers := map[string]string{idempotencyKeyHeader: releaseIdempotencyKey(id)}
-	return asRefusal(p.doWithHeaders(ctx, http.MethodPost, fmt.Sprintf("/orders/%s/releases", id), headers, nil, nil))
+	return releaseAnswer(asRefusal(p.doWithHeaders(ctx, http.MethodPost, fmt.Sprintf("/orders/%s/releases", id), headers, nil, nil)))
 }
 
 // CancelHeldOrder frees the hold. order-management exposes cancellation

@@ -142,6 +142,7 @@ func (r *rulesWorld) reset() {
 	w.rejectOverdue.Planner = r.planner
 	w.sweepHolds.Planner = r.planner
 	w.sweepHolds.Metrics = r.holdMetrics
+	w.releaseHolds.Planner = r.planner
 }
 
 // ---- Given: order-management and the network ----------------------------------
@@ -434,6 +435,12 @@ func (w *world) registerRuleSteps(sc *godog.ScenarioContext) {
 	sc.Step(`^order-management answers the cancel of the hold of "([^"]*)" with status (\d+)$`, r.holdAnswersCancel)
 	sc.Step(`^order-management cancels the hold of "([^"]*)" again$`, r.holdCancelsAgain)
 	sc.Step(`^order-management fails to release held orders$`, r.releaseFails)
+	sc.Step(`^order-management releases held orders again$`, func() error {
+		r.planner.smu.Lock()
+		defer r.planner.smu.Unlock()
+		r.planner.releaseErr = nil
+		return nil
+	})
 	sc.Step(`^order-management fails to release the held order of "([^"]*)"$`, r.holdReleaseFails)
 	sc.Step(`^order-management was asked to release (\d+) times? in total$`, r.releaseAttemptsAre)
 	sc.Step(`^order-management knows (\d+) distinct held orders?$`, r.distinctHeldOrders)
