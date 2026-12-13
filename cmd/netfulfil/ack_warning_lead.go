@@ -16,5 +16,6 @@ const defaultAckDeadlineWarningLead = 2 * time.Hour
 // logs a warning and keeps the default.
 func ackDeadlineWarningLead(get envFunc, logger *slog.Logger) time.Duration {
 	d, _ := switchableInterval(logger, "ACK_DEADLINE_WARNING_LEAD", get("ACK_DEADLINE_WARNING_LEAD"), defaultAckDeadlineWarningLead)
+	logger.Info("acknowledgement deadline warning lead", "ack_deadline_warning_lead", d.String())
 	return d
 }

@@ -187,6 +187,7 @@ func wireUseCases(
 	translation ports.ProductTranslation,
 	events ports.EventPublisher,
 	pool *pgxpool.Pool,
+	warningLead time.Duration,
 ) (*usecases.ReceiveNetworkDemand, *usecases.SweepAcknowledgementDeadlines, *usecases.RejectOverdueOrders) {
 	uow := postgres.NewUnitOfWork(pool)
 	receive := &usecases.ReceiveNetworkDemand{
@@ -199,9 +200,10 @@ func wireUseCases(
 		UnitOfWork:  uow,
 	}
 	sweep := &usecases.SweepAcknowledgementDeadlines{
-		Orders: orders,
-		Events: events,
-		Clock:  system.Clock{},
+		Orders:      orders,
+		Events:      events,
+		Clock:       system.Clock{},
+		WarningLead: warningLead,
 	}
 	rejectOverdue := &usecases.RejectOverdueOrders{
 		Orders:     orders,
