@@ -73,6 +73,7 @@ relay all run in this one process. Its env surface lives in
 | `ORDER_MANAGEMENT_URL` | `http://localhost:8080` | yes in any real deployment | Base URL for the held-order calls `POST /orders`, `POST /orders/{id}/releases`, `DELETE /orders/{id}`. | `cmd/netfulfil/wiring.go` (`wirePlanner`) |
 | `POLL_INTERVAL` | `1m` | no | Cadence of the inbound poller **and** of `ReconcileSubmittedOrders`. Must be positive (see above). | `cmd/netfulfil/config.go` (`pollInterval`), `cmd/netfulfil/workers.go` |
 | `SWEEP_INTERVAL` | `1m` | no | Cadence of `SweepAcknowledgementDeadlines`, of `RejectOverdueOrders` and of `SweepOrphanedHolds` (three separate tickers). Must be positive. The chart sets `5m`. | `cmd/netfulfil/config.go` (`sweepInterval`), `cmd/netfulfil/workers.go` |
+| `ACK_DEADLINE_WARNING_LEAD` | `2h` | no | How long before `acknowledgeBy` `SweepAcknowledgementDeadlines` starts reporting an unanswered order (`AcknowledgementDeadlineAtRisk` with `phase: APPROACHING`; `OVERDUE` once past). `0` reports overdue orders only; a malformed or negative value logs a WARN and uses `2h`. Read once at boot (ADR 0040). | `cmd/netfulfil/ack_warning_lead.go` |
 | `ORPHAN_HOLD_SWEEP_ENABLED` | `true` | no | Turns the orphaned-hold sweep (ADR 0024) on or off. `false` skips wiring it: no ticker, and a boot WARN `orphaned-hold sweep disabled by ORPHAN_HOLD_SWEEP_ENABLED: a hold nobody decides stays reserved in order-management`. Anything else `strconv.ParseBool` rejects keeps it on. The hold id and outcome are still recorded when it is off. | `cmd/netfulfil/config.go` (`orphanHoldSweepEnabled`), `cmd/netfulfil/wiring.go` (`wireOrphanHoldSweep`) |
 | `ORPHAN_HOLD_GRACE` | `1h` | no | Go duration added to each order's `acknowledgeBy` before its undecided hold counts as orphaned (`now > acknowledgeBy + grace`). It lets `RejectOverdueOrders` free the hold first, so the sweep is a backstop and not a second actor. `0` means no grace; a malformed or negative value logs a WARN and uses `1h`. Read once at boot. | `cmd/netfulfil/config.go` (`orphanHoldGrace`) |
 | `EVENT_PUBLISHER` | unset | no | Guard only: unset or `kafka`; anything else is a boot error. Every domain event goes to both topics through the transactional outbox and the relay, which is always on (ADR 0003, ADR 0025). | `cmd/netfulfil/publishing.go` (`wireEventPublisher`) |
@@ -198,6 +199,7 @@ can only be set with `extraEnv` (API Deployment) or `mcp.extraEnv`.
 | `config.sweepInterval` | `SWEEP_INTERVAL` | api |
 | `config.orphanHoldSweepEnabled` | `ORPHAN_HOLD_SWEEP_ENABLED` (default `true`; rendered with `quote` and no `if`, so `false` reaches the process) | api |
 | `config.orphanHoldGrace` | `ORPHAN_HOLD_GRACE` (default `"1h"`; `"0"` reaches the process too) | api |
+| `config.ackDeadlineWarningLead` | `ACK_DEADLINE_WARNING_LEAD` (default `"2h"`; `"0"` reaches the process too) | api |
 | `config.corsAllowedOrigins` | `CORS_ALLOWED_ORIGINS` | api |
 | `config.eventPublisher` | `EVENT_PUBLISHER` | api |
 | `config.outboxMaxAttempts` | `OUTBOX_MAX_ATTEMPTS` (ConfigMap and env) | api |
