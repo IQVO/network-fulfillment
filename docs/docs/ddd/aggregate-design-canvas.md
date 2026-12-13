@@ -81,7 +81,9 @@ why it is not a state.
 ### 5. Corrective Policies
 
 - **Deadline sweep** (`SweepAcknowledgementDeadlines`): for every `NEW`
-  order past `acknowledgeBy`, publish `AcknowledgementDeadlineAtRisk`. It
+  order within `ACK_DEADLINE_WARNING_LEAD` (default 2h) of, or past,
+  `acknowledgeBy`, publish `AcknowledgementDeadlineAtRisk` with `phase`
+  `APPROACHING` or `OVERDUE` (ADR 0040). It
   never mutates the aggregate and re-fires on every pass.
 - **Reject overdue** (`RejectOverdueOrders`): cancel the order-management hold
   if one is recorded and still open, then `Reject` with
@@ -125,7 +127,7 @@ from `internal/domain/shared/events.go`. Each is published as
 | `NetworkOrderAcknowledged` | after `ConfirmAcknowledgement` is saved (state `ACKNOWLEDGED`, the settle; ADR 0016) | `com.warehouse.wes.network-fulfillment.networkorder.NetworkOrderAcknowledged.v2` |
 | `NetworkOrderRejected` | after every `Reject` (carries `reason`) | `com.warehouse.wes.network-fulfillment.networkorder.NetworkOrderRejected` |
 | `NetworkOrderShipmentConfirmed` | after `ConfirmShipment` is saved | `com.warehouse.wes.network-fulfillment.networkorder.NetworkOrderShipmentConfirmed` |
-| `AcknowledgementDeadlineAtRisk` | sweep, overdue `NEW` order (no transition) | `com.warehouse.wes.network-fulfillment.networkorder.AcknowledgementDeadlineAtRisk` |
+| `AcknowledgementDeadlineAtRisk` | sweep, `NEW` order within `ACK_DEADLINE_WARNING_LEAD` of, or past, `acknowledgeBy`; `phase` `APPROACHING`/`OVERDUE` (no transition) | `com.warehouse.wes.network-fulfillment.networkorder.AcknowledgementDeadlineAtRisk` |
 | `OrphanedHoldCancelled` | after `SettleHold(CANCELLED)` by the orphaned-hold sweep is saved (no transition) | `com.warehouse.wes.network-fulfillment.networkorder.OrphanedHoldCancelled` |
 
 Every state transition that answers the network raises an event: `Submit`
