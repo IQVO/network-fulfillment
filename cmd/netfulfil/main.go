@@ -119,6 +119,8 @@ func run(ctx context.Context, get envFunc) int {
 	confirmShipment := wireConfirmShipment(in, eventPublisher)
 
 	receive, sweep, rejectOverdue := wireUseCases(in.orders, in.gateway, planner, in.translation, eventPublisher, in.pool)
+	sweep.WarningLead = ackDeadlineWarningLead(get, logger)
+	logger.Info("acknowledgement deadline warning lead", "ack_deadline_warning_lead", sweep.WarningLead.String())
 	reconcile, releaseHolds := wireReconcile(in.orders, in.gateway, planner, eventPublisher, in.pool, logger), wireReleaseHolds(get, in.orders, planner, in.pool, logger)
 	orphanHolds := wireOrphanHoldSweep(get, in.orders, planner, eventPublisher, in.pool, logger)
 	profiles, inventory := wireSupplyLoop(get, logger, in)
