@@ -41,6 +41,8 @@ three regulation categories: **maintainability**, **architecture fitness**,
 | `integration` (testcontainers) | behaviour | computational | PR | yes | minutes |
 | `mutation-fast` (gremlins, one aggregate) | maintainability | computational | PR | yes | ~1 min |
 | `mutation` (gremlins, full domain) | maintainability | computational | weekly schedule | no (advisory report) | tens of minutes |
+| `prop-fuzz` (rapid properties at 1000 checks + every `Fuzz*` for 10s) | behaviour | computational | PR | yes | ~1-3 min |
+| `fuzz-nightly` (every `Fuzz*` for 5 min) | behaviour | computational | daily schedule | no (opens the `harness:red` issue) | up to 2 h |
 | `vuln` (govulncheck) | maintainability | computational | PR | yes | seconds |
 | `api-lint` (Spectral) | maintainability | computational | PR | yes | seconds |
 | `pinned-contracts` (`scripts/harness/pinned_contract_gate.py`: pinned contracts equal the producer's develop) | maintainability | computational | push, PR | yes | seconds |
