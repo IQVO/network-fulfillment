@@ -585,7 +585,13 @@ paths:
         characters, no control characters) defaults to `retired`. Retiring a
         level that is already retired returns 200 with that level and changes
         nothing; a level the product never had is 404 `pack-level-not-found`.
-        Levels above the retired one are not retired by this call.
+        Retirement is top-down only and never cascades (ADR 0017): a level that
+        an ACTIVE level of this product names as its `childGtin` is 409
+        `pack-level-in-use` (the `detail` names the referencing level(s));
+        retire the parent first. That refusal changes nothing, raises no event
+        and is NOT stored under its `Idempotency-Key` (replay class RETRYABLE,
+        ADR 0015): once the parent is retired, the same request with the same
+        key retires the level.
       tags: [Packaging]
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -636,7 +642,7 @@ paths:
                   summary: The product never declared that level
                   value: { type: https://errors.product-master.warehouse-systems.dev/pack-level-not-found, title: Pack level not found, status: 404, detail: "pack level not found: PALLET", instance: /products/SKU-1/pack-levels/PALLET/retirements }
         "409":
-          $ref: "#/components/responses/ConflictOrKeyReused"
+          $ref: "#/components/responses/RetireConflict"
         "500":
           $ref: "#/components/responses/InternalError"
 
@@ -1136,13 +1142,16 @@ components:
             status: 404
             detail: product not found
             instance: /products/SKU-UNKNOWN
-    ConflictOrKeyReused:
-      description: Another request changed the product between this request's read and write (`concurrent-modification`), or the `Idempotency-Key` was already used with a different request (`idempotency-key-reused`).
+    RetireConflict:
+      description: An ACTIVE level of this product names the level as its child (`pack-level-in-use`, ADR 0017; retire the parent first), another request changed the product between this request's read and write (`concurrent-modification`), or the `Idempotency-Key` was already used with a different request (`idempotency-key-reused`).
       content:
         application/problem+json:
           schema:
             $ref: "#/components/schemas/Problem"
           examples:
+            packLevelInUse:
+              summary: An active parent names the level as its child (RETRYABLE, not stored; retire the parent, then retry with the same key)
+              value: { type: https://errors.product-master.warehouse-systems.dev/pack-level-in-use, title: The pack level is the child of an active level; retire that level first, status: 409, detail: "pack level is the child of an active level: EACH 04006381333931 is the child of the active CASE 24006381333935; retire CASE first", instance: /products/SKU-1/pack-levels/EACH/retirements }
             concurrentModification:
               summary: Optimistic-concurrency conflict
               value: { type: https://errors.product-master.warehouse-systems.dev/concurrent-modification, title: The resource was modified by another request; re-fetch the latest version and retry, status: 409, detail: concurrent modification, instance: /products/SKU-1/pack-levels/CASE/retirements }
