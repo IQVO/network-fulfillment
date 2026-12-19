@@ -2,6 +2,7 @@ package networkorder
 
 import (
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/claudioed/network-fulfillment/internal/domain/shared"
@@ -214,12 +215,14 @@ func ReceiveBy(
 	if len(lines) == 0 {
 		return nil, shared.ErrNoLines
 	}
+	// The lines are copied: the caller's slice stays the caller's, the same
+	// boundary Lines() keeps on the way out.
 	return &NetworkOrder{
 		networkRef:     ref,
 		siteId:         siteId,
 		requiredShipBy: requiredShipBy,
 		acknowledgeBy:  answerDeadline(receivedAt, acknowledgeBy),
-		lines:          lines,
+		lines:          slices.Clone(lines),
 		state:          StateNew,
 		receivedAt:     receivedAt,
 	}, nil
@@ -413,8 +416,20 @@ func (o *NetworkOrder) RequiredShipBy() time.Time     { return o.requiredShipBy 
 func (o *NetworkOrder) AcknowledgeBy() time.Time      { return o.acknowledgeBy }
 func (o *NetworkOrder) State() State                  { return o.state }
 func (o *NetworkOrder) ReceivedAt() time.Time         { return o.receivedAt }
+
+// LocalOrderId returns a COPY of the recorded id (nil when none), for the same
+// reason Lines does: writing through the returned pointer must not change the
+// aggregate.
 func (o *NetworkOrder) LocalOrderId() *shared.LocalOrderId {
-	return o.localOrderId
+	return copyLocalOrderId(o.localOrderId)
+}
+
+func copyLocalOrderId(id *shared.LocalOrderId) *shared.LocalOrderId {
+	if id == nil {
+		return nil
+	}
+	copied := *id
+	return &copied
 }
 
 // Lines returns a COPY. The slice header would otherwise let a caller
@@ -446,9 +461,9 @@ func Rehydrate(
 		requiredShipBy: requiredShipBy,
 		acknowledgeBy:  acknowledgeBy,
 		receivedAt:     receivedAt,
-		lines:          lines,
+		lines:          slices.Clone(lines),
 		state:          state,
-		localOrderId:   localOrderId,
+		localOrderId:   copyLocalOrderId(localOrderId),
 		loaded:         true,
 	}
 }

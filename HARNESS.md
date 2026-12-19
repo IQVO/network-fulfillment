@@ -39,7 +39,7 @@ three regulation categories: **maintainability**, **architecture fitness**,
 | `bdd` (godog/Gherkin) | behaviour | computational | pre-push, PR | yes | seconds |
 | `arch-test` (arch-go fitness) | architecture fitness | computational | pre-push, PR | yes | seconds |
 | `integration` (testcontainers) | behaviour | computational | PR | yes | minutes |
-| `mutation-fast` (gremlins, one aggregate) | maintainability | computational | PR | yes | ~1 min |
+| `mutation-fast` (gremlins, every domain package via `make mutation`) | maintainability | computational | PR | yes | ~3 min |
 | `mutation` (gremlins, full domain) | maintainability | computational | weekly schedule | no (advisory report) | tens of minutes |
 | `prop-fuzz` (rapid properties at 1000 checks + every `Fuzz*` for 10s) | behaviour | computational | PR | yes | ~1-3 min |
 | `fuzz-nightly` (every `Fuzz*` for 5 min) | behaviour | computational | daily schedule | no (opens the `harness:red` issue) | up to 2 h |
