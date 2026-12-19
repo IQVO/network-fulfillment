@@ -83,3 +83,5 @@
 ## Mutation checks
 
 Each property was checked by breaking the code it covers (53 mutations: lifecycle guards, hold predicates, first-shipment-wins, deadline and at-risk boundaries, `Compute`'s `>=`, the idempotency-key cut-over and hash input, `longestGap`'s wrap, `ceilMinutes`, `mergeSlots`, `fingerprint`, `validateFeed`, the shipment consumer's guards and deferral, the MCP/A2A argument validation, the purchase-order number and idempotency-key rules). All were caught.
+
+- cloudevents.Decode tolerates member order and numbers beyond float64 inside `data` (harness-template decision 0003): the SDK failed the envelope, dropped the members after `data` or cut `data` short, so a valid event was rejected as not-a-CloudEvent. `cloudevents_order_test.go` pins it.
