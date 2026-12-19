@@ -627,7 +627,7 @@ make check        # fmt-check vet build lint test  (what lefthook pre-push runs)
 make check-all    # check + coverage (90% gate) + arch-test + bdd
 make bdd          # godog/Gherkin acceptance suite (features/, ADR 0018)
 make integration  # testcontainers Postgres and Kafka
-make mutation     # gremlins on ./internal/domain/networkorder
+make mutation     # gremlins once per ./internal/domain/*/ package (CI: mutation-fast)
 make vuln         # govulncheck
 make guide-lint   # agent guides: references resolve, context budget
 ```
