@@ -8,15 +8,15 @@ description: Write or review tests and diagnose a failing coverage, mutation, bd
 
 > **In network-fulfillment:** the layers that exist here are unit tests
 > (`make test`), coverage (`make coverage`, 90% on domain+application),
-> mutation (`make mutation`, gremlins on `./internal/domain/networkorder`,
-> thresholds in `.gremlins.yaml`; the CI job is `mutation-fast`), Postgres
+> mutation (`make mutation`, gremlins once per `./internal/domain/*/` package,
+> `MUTATION_FAST_PKGS`, thresholds in `.gremlins.yaml`; the CI job is `mutation-fast`), Postgres
 > and Kafka integration tests via testcontainers (`make integration`,
 > e.g. `internal/adapters/outbound/postgres/network_order_repo_integration_test.go`
 > and `internal/adapters/outbound/kafka/publisher_integration_test.go`),
 > the chart wiring tests (`charts/network-fulfillment/tests/*.py`, run by
 > the `helm-lint` CI job) and `make arch-test`. There is **no** `features/`
-> directory, so `make bdd` has nothing to run, and no `MUTATION.md` yet
-> (the `MUTATION.md` triage advice below applies once one exists). The
+> directory, so `make bdd` has nothing to run, and `MUTATION.md`
+> records the per-package numbers (the triage advice below applies to it). The
 > CI job name `mutation-fast` maps to the local target `make mutation`.
 
 Use when writing or reviewing tests in this repo, or diagnosing a failing
@@ -91,8 +91,8 @@ edge case, but don't chase the mutant on the unreachable side.
 ## Diagnosing a `mutation-fast` CI failure: diff against develop, don't chase every LIVED line
 
 ```bash
-gremlins unleash ./internal/domain          # on your branch
-git stash && git checkout origin/develop -- . && gremlins unleash ./internal/domain   # baseline
+gremlins unleash ./internal/domain/<pkg>    # on your branch: the package mutation-fast failed on (one run per package)
+git stash && git checkout origin/develop -- . && gremlins unleash ./internal/domain/<pkg>   # baseline
 ```
 
 Only entries NEW on your branch are your regression. Most repos in this

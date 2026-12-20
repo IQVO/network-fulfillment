@@ -129,7 +129,7 @@ fails validation (ADR 0008: `docs/adr/0008-cloudevents-mandatory-event-envelope.
 make check-fast   # fmt-check + vet + arch-test: run before saying "done"
 make check-all    # check + coverage (90% gate) + arch-test + bdd (features/)
 make integration  # Postgres and Kafka via testcontainers, never skip-gated
-make mutation     # gremlins on ./internal/domain/networkorder (CI: mutation-fast)
+make mutation     # gremlins once per ./internal/domain/*/ package (CI: mutation-fast)
 make guide-lint   # these agent guides: references resolve, context budget
 ```
 
