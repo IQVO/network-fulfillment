@@ -82,7 +82,9 @@ Domain rejections and malformed requests are **answered** as RFC 7807-shaped `pr
 inside the message envelope, never raised as JSON-RPC transport errors, with the same
 classification and `type` namespace as the REST adapter: `404` unknown network
 reference (`network-order-not-found`), `400` a bad request (unknown skill, unknown
-argument, both `networkRef` and `state`, an unknown `state`, an empty value), `500`
+argument, both `networkRef` and `state`, an unknown `state`, an empty value, a value
+with leading or trailing white space: `networkRef`, `state`, `sku` and `siteId` are taken
+verbatim like REST and MCP, never trimmed), `500`
 anything unrecognised (the cause is logged, never put in the answer), plus one
 adapter-owned `503` when a port is not wired. The REST `409`
 (`confirm-before-acknowledge`) and `422` (domain validation) classes belong to the

@@ -338,18 +338,22 @@ func TestWireArgumentValidation(t *testing.T) {
 		skill string
 		args  map[string]any
 	}{
-		"ref and state together":      {skillNetworkDemandStatus, map[string]any{"networkRef": "po-1", "state": "NEW"}},
-		"empty ref":                   {skillNetworkDemandStatus, map[string]any{"networkRef": ""}},
-		"blank ref":                   {skillNetworkDemandStatus, map[string]any{"networkRef": "   "}},
-		"unknown state":               {skillNetworkDemandStatus, map[string]any{"state": "SHIPPED"}},
-		"empty state":                 {skillNetworkDemandStatus, map[string]any{"state": ""}},
-		"typo'd argument":             {skillNetworkDemandStatus, map[string]any{"stat": "NEW"}},
-		"unknown argument":            {skillNetworkDemandStatus, map[string]any{"force": true}},
-		"wrong type":                  {skillNetworkDemandStatus, map[string]any{"networkRef": 42}},
-		"availability: empty sku":     {skillAdvertisedAvailability, map[string]any{"sku": ""}},
-		"availability: blank site":    {skillAdvertisedAvailability, map[string]any{"siteId": "  "}},
-		"availability: typo'd name":   {skillAdvertisedAvailability, map[string]any{"skuu": "sku-1"}},
-		"availability: network vocab": {skillAdvertisedAvailability, map[string]any{"networkProductId": "ASIN-1"}},
+		"ref and state together":       {skillNetworkDemandStatus, map[string]any{"networkRef": "po-1", "state": "NEW"}},
+		"empty ref":                    {skillNetworkDemandStatus, map[string]any{"networkRef": ""}},
+		"blank ref":                    {skillNetworkDemandStatus, map[string]any{"networkRef": "   "}},
+		"padded ref (never trimmed)":   {skillNetworkDemandStatus, map[string]any{"networkRef": " po-1 "}},
+		"padded state (never trimmed)": {skillNetworkDemandStatus, map[string]any{"state": " NEW"}},
+		"availability: padded sku":     {skillAdvertisedAvailability, map[string]any{"sku": "sku-1 "}},
+		"availability: padded site":    {skillAdvertisedAvailability, map[string]any{"siteId": "\tsite-1"}},
+		"unknown state":                {skillNetworkDemandStatus, map[string]any{"state": "SHIPPED"}},
+		"empty state":                  {skillNetworkDemandStatus, map[string]any{"state": ""}},
+		"typo'd argument":              {skillNetworkDemandStatus, map[string]any{"stat": "NEW"}},
+		"unknown argument":             {skillNetworkDemandStatus, map[string]any{"force": true}},
+		"wrong type":                   {skillNetworkDemandStatus, map[string]any{"networkRef": 42}},
+		"availability: empty sku":      {skillAdvertisedAvailability, map[string]any{"sku": ""}},
+		"availability: blank site":     {skillAdvertisedAvailability, map[string]any{"siteId": "  "}},
+		"availability: typo'd name":    {skillAdvertisedAvailability, map[string]any{"skuu": "sku-1"}},
+		"availability: network vocab":  {skillAdvertisedAvailability, map[string]any{"networkProductId": "ASIN-1"}},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
