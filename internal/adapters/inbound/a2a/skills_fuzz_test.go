@@ -85,8 +85,9 @@ func fzOptional(t *rapid.T, label string) (*string, map[string]any) {
 }
 
 // TestNetworkDemandStatusArgumentsProp: with the stores wired, network_demand_status answers exactly as its
-// contract says. networkRef together with state is a 400; a networkRef is trimmed, blank is a 400, an unknown
-// one a 404, a known one exactly that order; a state is trimmed and must be one of the five (a 400 otherwise)
+// contract says. networkRef together with state is a 400; a networkRef is taken verbatim like REST and MCP:
+// blank or padded with white space is a 400, an unknown one a 404, a known one exactly that order; a state
+// is taken verbatim and must be one of the five (a 400 otherwise, so " NEW " is refused, never trimmed)
 // and lists exactly the orders in it, sorted by ref, with a count that matches; neither lists every order.
 func TestNetworkDemandStatusArgumentsProp(t *testing.T) {
 	h := fzSeededHarness(t)
@@ -109,21 +110,21 @@ func TestNetworkDemandStatusArgumentsProp(t *testing.T) {
 		case ref != nil && state != nil:
 			fzWantProblem(t, raw, p, 400)
 		case ref != nil:
-			fzCheckOne(t, raw, strings.TrimSpace(*ref), data, p, states)
+			fzCheckOne(t, raw, *ref, data, p, states)
 		default:
 			fzCheckFiltered(t, raw, state, data, p, states)
 		}
 	})
 }
 
-func fzCheckOne(t *rapid.T, raw []byte, trimmed string, data networkDemand, p *problem, states map[string]string) {
-	_, known := states[trimmed]
+func fzCheckOne(t *rapid.T, raw []byte, ref string, data networkDemand, p *problem, states map[string]string) {
+	_, known := states[ref]
 	switch {
-	case trimmed == "":
+	case strings.TrimSpace(ref) == "" || ref != strings.TrimSpace(ref):
 		fzWantProblem(t, raw, p, 400)
 	case !known:
 		fzWantProblem(t, raw, p, 404)
-	case p != nil || data.Count != 1 || len(data.Orders) != 1 || data.Orders[0].NetworkRef != trimmed || data.Orders[0].State != states[trimmed]:
+	case p != nil || data.Count != 1 || len(data.Orders) != 1 || data.Orders[0].NetworkRef != ref || data.Orders[0].State != states[ref]:
 		t.Fatalf("%s -> %+v %+v", raw, data, p)
 	}
 }
@@ -131,7 +132,7 @@ func fzCheckOne(t *rapid.T, raw []byte, trimmed string, data networkDemand, p *p
 func fzCheckFiltered(t *rapid.T, raw []byte, state *string, data networkDemand, p *problem, states map[string]string) {
 	want := ""
 	if state != nil {
-		want = strings.TrimSpace(*state)
+		want = *state
 		if !slices.Contains([]string{"NEW", "SUBMITTED", "ACKNOWLEDGED", "REJECTED", "CONFIRMED"}, want) {
 			fzWantProblem(t, raw, p, 400)
 			return
@@ -166,8 +167,8 @@ func fzCheckList(t *rapid.T, raw []byte, count int, orders []networkOrderDTO, p 
 	}
 }
 
-// TestAdvertisedAvailabilityArgumentsProp: sku and siteId, when given, must not be blank (a 400); each is
-// trimmed and narrows the list to exactly the offers with that value; the answer is sorted by sku then site
+// TestAdvertisedAvailabilityArgumentsProp: sku and siteId, when given, must not be blank or padded with white
+// space (a 400, never trimmed); each is taken verbatim and narrows the list to exactly the offers with that value; the answer is sorted by sku then site
 // and its count matches.
 func TestAdvertisedAvailabilityArgumentsProp(t *testing.T) {
 	h := fzSeededHarness(t)
@@ -185,7 +186,7 @@ func TestAdvertisedAvailabilityArgumentsProp(t *testing.T) {
 			t.Fatalf("marshal: %v", err)
 		}
 		data, _, p := h.deps.advertisedAvailability(context.Background(), raw)
-		if fzBlank(sku) || fzBlank(site) {
+		if fzBad(sku) || fzBad(site) {
 			fzWantProblem(t, raw, p, 400)
 			return
 		}
@@ -201,13 +202,16 @@ func TestAdvertisedAvailabilityArgumentsProp(t *testing.T) {
 	})
 }
 
-func fzBlank(v *string) bool { return v != nil && strings.TrimSpace(*v) == "" }
+// fzBad: a given value that is blank or has leading or trailing white space.
+func fzBad(v *string) bool {
+	return v != nil && (strings.TrimSpace(*v) == "" || strings.TrimSpace(*v) != *v)
+}
 
 // fzOffersMatching restates the filter over the three seeded offers, in the order they must come back.
 func fzOffersMatching(sku, site *string) [][2]string {
 	var want [][2]string
 	for _, o := range [][2]string{{"sku-1", "site-1"}, {"sku-1", "site-2"}, {"sku-2", "site-1"}} {
-		if (sku == nil || o[0] == strings.TrimSpace(*sku)) && (site == nil || o[1] == strings.TrimSpace(*site)) {
+		if (sku == nil || o[0] == *sku) && (site == nil || o[1] == *site) {
 			want = append(want, o)
 		}
 	}
