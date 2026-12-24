@@ -2,6 +2,7 @@ package networkorder
 
 import (
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/claudioed/network-fulfillment/internal/domain/shared"
@@ -153,6 +154,10 @@ type NetworkOrder struct {
 	holdOutcome   HoldOutcome
 	holdSettledAt time.Time
 
+	// holdReleaseAttemptedAt is when the last failed release of a committed
+	// order's hold was noted (ADR 0039, see hold.go). Zero until one fails.
+	holdReleaseAttemptedAt time.Time
+
 	// pendingShipment is a shipment confirmation that arrived while the order
 	// was still SUBMITTED, kept until the order is ACKNOWLEDGED and it can be
 	// confirmed (ADR 0014 addendum D7, see pending_shipment.go). Nil when none.
@@ -210,12 +215,14 @@ func ReceiveBy(
 	if len(lines) == 0 {
 		return nil, shared.ErrNoLines
 	}
+	// The lines are copied: the caller's slice stays the caller's, the same
+	// boundary Lines() keeps on the way out.
 	return &NetworkOrder{
 		networkRef:     ref,
 		siteId:         siteId,
 		requiredShipBy: requiredShipBy,
 		acknowledgeBy:  answerDeadline(receivedAt, acknowledgeBy),
-		lines:          lines,
+		lines:          slices.Clone(lines),
 		state:          StateNew,
 		receivedAt:     receivedAt,
 	}, nil
@@ -377,6 +384,19 @@ func (o *NetworkOrder) AcknowledgementOverdue(now time.Time) bool {
 	return o.state == StateNew && now.After(o.acknowledgeBy)
 }
 
+// AcknowledgementAtRisk reports whether an unanswered order is inside the
+// warning lead before its acknowledgeBy instant, or past it (ADR 0040,
+// amending ADR 0001 §6): true from acknowledgeBy-lead on, for as long as the
+// order stays NEW. Overdue orders stay included, so the sweep keeps
+// re-firing for them. A zero or negative lead is the overdue-only rule of
+// AcknowledgementOverdue, exactly.
+func (o *NetworkOrder) AcknowledgementAtRisk(now time.Time, lead time.Duration) bool {
+	if lead <= 0 {
+		return o.AcknowledgementOverdue(now)
+	}
+	return o.state == StateNew && !now.Before(o.acknowledgeBy.Add(-lead))
+}
+
 // SKUQuantities projects the lines into the only vocabulary
 // order-management understands: our SKUs and quantities. No network
 // identifier crosses this method's return type — it is the narrow
@@ -396,8 +416,20 @@ func (o *NetworkOrder) RequiredShipBy() time.Time     { return o.requiredShipBy 
 func (o *NetworkOrder) AcknowledgeBy() time.Time      { return o.acknowledgeBy }
 func (o *NetworkOrder) State() State                  { return o.state }
 func (o *NetworkOrder) ReceivedAt() time.Time         { return o.receivedAt }
+
+// LocalOrderId returns a COPY of the recorded id (nil when none), for the same
+// reason Lines does: writing through the returned pointer must not change the
+// aggregate.
 func (o *NetworkOrder) LocalOrderId() *shared.LocalOrderId {
-	return o.localOrderId
+	return copyLocalOrderId(o.localOrderId)
+}
+
+func copyLocalOrderId(id *shared.LocalOrderId) *shared.LocalOrderId {
+	if id == nil {
+		return nil
+	}
+	copied := *id
+	return &copied
 }
 
 // Lines returns a COPY. The slice header would otherwise let a caller
@@ -429,9 +461,9 @@ func Rehydrate(
 		requiredShipBy: requiredShipBy,
 		acknowledgeBy:  acknowledgeBy,
 		receivedAt:     receivedAt,
-		lines:          lines,
+		lines:          slices.Clone(lines),
 		state:          state,
-		localOrderId:   localOrderId,
+		localOrderId:   copyLocalOrderId(localOrderId),
 		loaded:         true,
 	}
 }

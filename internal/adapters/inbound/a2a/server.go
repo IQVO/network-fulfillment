@@ -95,7 +95,7 @@ func Card(cfg Config) *a2a.AgentCard {
 				ID:          skillNetworkDemandStatus,
 				Name:        "Where the network's demand stands",
 				Description: "Read network orders. With networkRef (the network's own purchase-order reference, e.g. po-4711): that one order, or a not-found problem. With state (NEW, SUBMITTED, ACKNOWLEDGED, REJECTED or CONFIRMED): every order in that state; with neither: every order. NEW is the unanswered working set the acknowledgement sweep acts on, SUBMITTED an acknowledgement told to the network but not yet reconciled. networkRef and state are mutually exclusive. Each order carries both vocabularies per line (the network's product id and the resolved SKU), its state, the acknowledgement deadline and whether that deadline has passed unanswered. Never carries ship-to PII.",
-				Tags:        []string{agentName, "orders", "read"},
+				Tags:        []string{agentName, "orders", "read", authorityL1Tag},
 				InputModes:  []string{mediaTypeJSON},
 				Examples: []string{
 					`{"skill":"network_demand_status","arguments":{"networkRef":"po-4711"}}`,
@@ -106,7 +106,7 @@ func Card(cfg Config) *a2a.AgentCard {
 				ID:          skillAdvertisedAvailability,
 				Name:        "Availability this context advertises to the network",
 				Description: "Read the currently stored CapabilityOffers: the throughput-constrained advertised quantity this context would tell the network it can ship, per SKU and site, and whether that figure is limited by physical stock (PHYSICAL) or by the process path's remaining admission capacity before its next cutoff (THROUGHPUT_CONSTRAINED). Optionally narrow by sku and/or siteId. The offer is persisted and recomputed by the OLTP service; this skill reads the latest snapshot and computes nothing.",
-				Tags:        []string{agentName, "capability", "read"},
+				Tags:        []string{agentName, "capability", "read", authorityL1Tag},
 				InputModes:  []string{mediaTypeJSON},
 				Examples: []string{
 					`{"skill":"advertised_availability","arguments":{}}`,

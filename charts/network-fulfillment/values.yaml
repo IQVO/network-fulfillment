@@ -185,6 +185,15 @@ config:
   # sweep is a backstop and never a second actor racing it. "0" means no grace.
   orphanHoldGrace: "1h"
 
+  # Held-order release pass (ADR 0039). A committed order (ACKNOWLEDGED or
+  # CONFIRMED) whose order-management hold was never confirmed released is
+  # released again on the POLL_INTERVAL ticker, at most this many per pass
+  # (HOLD_RELEASE_BATCH). The first pass after the upgrade finds every older
+  # committed row; the cap keeps that burst off the breaker shared with every
+  # other order-management call. 100 is the binary's default; values above
+  # 1000 are clamped to 1000 (with a WARN) so the cap cannot be lifted off.
+  holdReleaseBatch: 100
+
   # How often the network is polled. Inbound is a poll and nothing else
   # (ADR 0001 section 5), so this is the only thing that brings demand in.
   # Far below the 24h acknowledgement window on purpose: a slow or stopped
@@ -289,6 +298,12 @@ config:
   # so this decides how long the floor stays blocked by demand the
   # network never confirmed.
   sweepInterval: "5m"
+
+  # A Go duration (ACK_DEADLINE_WARNING_LEAD, ADR 0040): the sweep reports
+  # an unanswered order from acknowledgeBy minus this lead on (phase
+  # APPROACHING), then past it (phase OVERDUE). "0" = overdue only. The
+  # binary's own default.
+  ackDeadlineWarningLead: "2h"
 
   # Browser origins allowed to call this read-only API directly
   # (internal/adapters/inbound/http/server.go's corsMiddleware).
@@ -607,12 +622,16 @@ mcp:
     type: ClusterIP
     port: 8090
     targetPort: 8090
-  # Kong exposure of the MCP server (mcp-route.yaml): host path
+  # Agent Router exposure of the MCP server (mcp-route.yaml): host path
   # /api/mcp/<context> rewritten to /mcp. Off by default; warehouse-infra
   # turns it on with the real parentRefs and path.
   route:
     enabled: false
     path: "/api/mcp/network-fulfillment"
+    # Route timeout (HTTPRoute rule timeouts.request). "0s" disables it: Envoy's 15s
+    # default would cut MCP Streamable HTTP responses that stream over SSE.
+    timeouts:
+      request: "0s"
     parentRefs:
       - name: ""
         namespace: ""
@@ -645,20 +664,24 @@ a2a:
   httpAddr: ":8093"
   # Absolute URL advertised on the Agent Card. Empty defaults to this release's
   # in-cluster Service DNS (http://<release>-a2a.<ns>.svc.cluster.local:8093/);
-  # warehouse-infra can override it with the Kong path when the agent must be
+  # warehouse-infra can override it with the Agent Router path when the agent must be
   # reachable off-cluster.
   agentUrl: ""
   service:
     type: ClusterIP
     port: 8093
     targetPort: 8093
-  # Kong exposure of the A2A agent (a2a-route.yaml): host path
+  # Agent Router exposure of the A2A agent (a2a-route.yaml): host path
   # /api/a2a/<context> rewritten to / (JSON-RPC root; the well-known agent card
   # stays reachable under the same prefix). Off by default; warehouse-infra
   # turns it on with the real parentRefs and path.
   route:
     enabled: false
     path: "/api/a2a/network-fulfillment"
+    # Route timeout (HTTPRoute rule timeouts.request). "0s" disables it: Envoy's 15s
+    # default would cut long A2A calls and streamed (SSE) responses.
+    timeouts:
+      request: "0s"
     parentRefs:
       - name: ""
         namespace: ""

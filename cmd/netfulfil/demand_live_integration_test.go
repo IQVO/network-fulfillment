@@ -113,6 +113,17 @@ func (r *liveRig) text(t *testing.T, ctx context.Context, query string, args ...
 	return s
 }
 
+// countOrZero is count for a poll: a row that is not there yet reads as 0
+// instead of failing the test, so expectSettled can wait for it.
+func (r *liveRig) countOrZero(t *testing.T, ctx context.Context, query string, args ...any) int {
+	t.Helper()
+	var n int
+	if err := r.pool.QueryRow(ctx, query, args...).Scan(&n); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		t.Fatalf("%s: %v", query, err)
+	}
+	return n
+}
+
 func (r *liveRig) count(t *testing.T, ctx context.Context, query string, args ...any) int {
 	t.Helper()
 	return e2eCount(t, ctx, r.pool, query, args...)
@@ -145,6 +156,7 @@ func expectEqual[T comparable](t *testing.T, what string, got, want T) {
 //
 // The site is registered as a node first, from NETWORK_NODES_FILE.
 func TestLiveDemand_PollToShipmentConfirmation(t *testing.T) {
+	parallelRig(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 270*time.Second)
 	defer cancel()
 	rig := startLiveRig(t, ctx)
@@ -209,7 +221,9 @@ func expectOneAnswerThenRelease(t *testing.T, ctx context.Context, rig *liveRig,
 	expectEqual(t, "acknowledgement requests", rig.network.requestCount(http.MethodPost, "/vendor/acknowledgements"), 1)
 	expectEqual(t, "acknowledgement writes", rig.network.writeCount("/vendor/acknowledgements"), 1)
 	expectEqual(t, "network order state", rig.network.orderState(livePO), "ACKNOWLEDGED")
-	expectEqual(t, "acknowledgement ledger", rig.text(t, ctx, `SELECT status FROM network_submissions WHERE kind = 'ACKNOWLEDGEMENT' AND subject = $1`, ref), "SUCCESS")
+	expectSettled(t, ctx, "acknowledgement ledger", "SUCCESS", func() string {
+		return rig.text(t, ctx, `SELECT status FROM network_submissions WHERE kind = 'ACKNOWLEDGEMENT' AND subject = $1`, ref)
+	})
 	if body := rig.network.bodyOf("/vendor/acknowledgements"); !strings.Contains(body, `"decision":"ACCEPT"`) || !strings.Contains(body, `"quantity":2`) {
 		t.Fatalf("acknowledgement body = %s, want an ACCEPT echoing the ordered quantity", body)
 	}
@@ -265,7 +279,9 @@ func expectShipmentConfirmedOnce(t *testing.T, ctx context.Context, rig *liveRig
 	}
 	e2eWaitFor(t, ctx, 15*time.Second, "the network shipped the order", func() bool { return rig.network.orderState(livePO) == "SHIPPED" })
 	expectEqual(t, "labels persisted", rig.count(t, ctx, `SELECT count(*) FROM network_labels WHERE network_ref = $1`, ref), 1)
-	expectEqual(t, "confirmation ledger", rig.text(t, ctx, `SELECT status FROM network_submissions WHERE kind = 'SHIPMENT_CONFIRMATION' AND subject = $1`, ref), "SUCCESS")
+	expectSettled(t, ctx, "confirmation ledger", "SUCCESS", func() string {
+		return rig.text(t, ctx, `SELECT status FROM network_submissions WHERE kind = 'SHIPMENT_CONFIRMATION' AND subject = $1`, ref)
+	})
 
 	// A replay is a no-op for the network.
 	if code, body := e2eDo(t, ctx, http.MethodPost, confirm, ""); code != http.StatusNoContent {
@@ -295,6 +311,7 @@ func expectOutboxEvents(t *testing.T, ctx context.Context, rig *liveRig, ref str
 // network keeps the acknowledgement's transaction PROCESSING until released,
 // so the order is still SUBMITTED when the service stops and when it comes back.
 func TestLiveDemand_RestartAfterAcknowledgementSubmitted(t *testing.T) {
+	parallelRig(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 270*time.Second)
 	defer cancel()
 	rig := startLiveRig(t, ctx)
@@ -358,7 +375,9 @@ func TestLiveDemand_RestartAfterAcknowledgementSubmitted(t *testing.T) {
 		expectEqual(t, "network orders", rig.count(t, ctx, `SELECT count(*) FROM network_orders`), 1)
 		expectEqual(t, "purchase order maps", rig.count(t, ctx, `SELECT count(*) FROM network_purchase_orders`), 1)
 		expectEqual(t, "acknowledgement ledger rows", rig.count(t, ctx, `SELECT count(*) FROM network_submissions WHERE kind = 'ACKNOWLEDGEMENT'`), 1)
-		expectEqual(t, "acknowledgement ledger", rig.text(t, ctx, `SELECT status FROM network_submissions WHERE kind = 'ACKNOWLEDGEMENT'`), "SUCCESS")
+		expectSettled(t, ctx, "acknowledgement ledger", "SUCCESS", func() string {
+			return rig.text(t, ctx, `SELECT status FROM network_submissions WHERE kind = 'ACKNOWLEDGEMENT'`)
+		})
 		expectEqual(t, "node registrations", rig.network.writeCount("/vendor/nodes"), 0)
 	})
 

@@ -22,6 +22,11 @@ order-management's cancel"*. Migration `0005` and one additive event
 > the key of a `RETRYABLE` refusal, and this service reads its refusals by class, see
 > [ADR 0037](./0037-retry-the-refusals-the-callees-release.md). P7 below is unchanged: a refused
 > release is still not retried, and ADR 0037 records why.
+>
+> **2026-12-12:** P7 is amended by [ADR 0039](./0039-retry-the-release-of-acknowledged-holds.md):
+> a failed release of a committed order's hold is now retried by `ReleaseAcknowledgedHolds` on
+> `POLL_INTERVAL` and the confirmed release is recorded as `RELEASED`. This sweep still never
+> touches a committed order.
 
 ## Context
 

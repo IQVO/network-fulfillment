@@ -2,13 +2,17 @@ package usecases
 
 import (
 	"context"
+	"time"
 
 	"github.com/claudioed/network-fulfillment/internal/application/ports"
 	"github.com/claudioed/network-fulfillment/internal/domain/shared"
 )
 
-// SweepAcknowledgementDeadlines finds orders whose 24h acknowledgement
-// window has closed with no answer (ADR 0001 §6).
+// SweepAcknowledgementDeadlines finds unanswered orders whose 24h
+// acknowledgement window is about to close or has closed (ADR 0001 §6,
+// amended by ADR 0040): an order is reported from acknowledgeBy-WarningLead
+// on, with phase APPROACHING, then OVERDUE once the window has closed. A zero
+// WarningLead (ACK_DEADLINE_WARNING_LEAD=0) reports overdue orders only.
 //
 // It is a REPORTED FACT, not a state transition: per ADR 0001 §6, "the
 // sweep never mutates the aggregate — it only raises
@@ -25,6 +29,9 @@ type SweepAcknowledgementDeadlines struct {
 	Orders ports.NetworkOrderRepo
 	Events ports.EventPublisher
 	Clock  ports.Clock
+	// WarningLead is how long before acknowledgeBy an order starts being
+	// reported (ACK_DEADLINE_WARNING_LEAD); zero means overdue only.
+	WarningLead time.Duration
 }
 
 // SweepResult reports what one pass did, so a caller (a scheduler, a
@@ -32,7 +39,13 @@ type SweepAcknowledgementDeadlines struct {
 // logs.
 type SweepResult struct {
 	Examined int
-	AtRisk   int
+	// AtRisk is every order reported this pass: Approaching + Overdue.
+	AtRisk int
+	// Approaching counts orders reported inside the warning lead (still
+	// inside the window); Overdue counts orders past acknowledgeBy, the
+	// SLA actually missed (ADR 0040).
+	Approaching int
+	Overdue     int
 }
 
 func (uc *SweepAcknowledgementDeadlines) Execute(ctx context.Context) (SweepResult, error) {
@@ -45,21 +58,31 @@ func (uc *SweepAcknowledgementDeadlines) Execute(ctx context.Context) (SweepResu
 
 	res := SweepResult{Examined: len(unanswered)}
 	for _, o := range unanswered {
-		if !o.AcknowledgementOverdue(now) {
+		if !o.AcknowledgementAtRisk(now, uc.WarningLead) {
 			continue
+		}
+		phase := shared.AcknowledgementRiskApproaching
+		if o.AcknowledgementOverdue(now) {
+			phase = shared.AcknowledgementRiskOverdue
 		}
 		// A publish failure for one order must not abort the pass —
 		// re-firing on the next pass recovers it, and the remaining
-		// orders are just as overdue and just as worth reporting.
+		// orders are just as at risk and just as worth reporting.
 		if err := uc.Events.Publish(ctx, shared.AcknowledgementDeadlineAtRisk{
 			NetworkRef:    o.NetworkRef(),
 			SiteId:        o.SiteId(),
 			AcknowledgeBy: o.AcknowledgeBy(),
+			Phase:         phase,
 			At:            now,
 		}); err != nil {
 			continue
 		}
 		res.AtRisk++
+		if phase == shared.AcknowledgementRiskOverdue {
+			res.Overdue++
+		} else {
+			res.Approaching++
+		}
 	}
 	return res, nil
 }

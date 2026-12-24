@@ -129,7 +129,7 @@ order `SUBMITTED` for the next pass.
 
 Client: `internal/adapters/outbound/ordermanagement/planner.go`, wrapped by
 `breaker.go`. Base URL `ORDER_MANAGEMENT_URL` (default
-`http://localhost:8080`; the kind overlay sets
+`http://localhost:8080`; the k3s overlay sets
 `http://order-management.<apps namespace>.svc.cluster.local:80`).
 
 | Call | When | Body / meaning |
@@ -297,7 +297,7 @@ own analytics projector).
 | `com.warehouse.wes.network-fulfillment.networkorder.NetworkOrderAcknowledged.v2` | v2 | `ReconcileSubmittedOrders`, when the network confirms (`ACKNOWLEDGED`) | `networkRef`, `siteId`, `localOrderId`, `receivedAt`, `at` |
 | `com.warehouse.wes.network-fulfillment.networkorder.NetworkOrderRejected` | v1 | `ReceiveNetworkDemand`, `ReconcileSubmittedOrders`, `RejectOverdueOrders` | `networkRef`, `siteId`, `reason` (`UNTRANSLATABLE_SKU`, `INFEASIBLE_DEADLINE`, `ACKNOWLEDGEMENT_DEADLINE_MISSED`, `SUBMISSION_FAILED`), `at` |
 | `com.warehouse.wes.network-fulfillment.networkorder.NetworkOrderShipmentConfirmed` | v1 | `ConfirmNetworkOrderShipment` | `networkRef`, `siteId`, `localOrderId`, `at` |
-| `com.warehouse.wes.network-fulfillment.networkorder.AcknowledgementDeadlineAtRisk` | v1 | `SweepAcknowledgementDeadlines`, every pass while an order stays overdue and `NEW` | `networkRef`, `siteId`, `acknowledgeBy`, `at` |
+| `com.warehouse.wes.network-fulfillment.networkorder.AcknowledgementDeadlineAtRisk` | v1 | `SweepAcknowledgementDeadlines`, every pass while a `NEW` order is within `ACK_DEADLINE_WARNING_LEAD` (default 2h) of, or past, `acknowledgeBy` (ADR 0040) | `networkRef`, `siteId`, `acknowledgeBy`, `phase` (optional: `APPROACHING`/`OVERDUE`), `at` |
 | `com.warehouse.wes.network-fulfillment.networkorder.OrphanedHoldCancelled` | v1 | `SweepOrphanedHolds`, once per order-management hold it cancels after `acknowledgeBy + ORPHAN_HOLD_GRACE` (ADR 0024) | `networkRef`, `siteId`, `localOrderId`, `acknowledgeBy`, `answer` (`CANCELLED` or `NOT_FOUND`), `at` |
 
 `NetworkOrderAcknowledged` v2 means "settled"; before ADR 0016 the v1 type
@@ -344,7 +344,9 @@ The `web/` Module Federation remote (ADR 0010), loaded by the
 Streamable HTTP: `get_network_order`, `list_network_orders`,
 `list_capability_offers` and `get_acknowledgement_report` (only when
 `REPORTS_BASE_URL` is set). There is no write tool. Inputs, outputs and
-annotations: [mcp/tools.md](/docs/mcp/tools).
+annotations: [mcp/tools.md](/docs/mcp/tools). Every tool declares the AS-1
+authority level `L1` in its `tools/list` `_meta` (`com.warehouse/authority`,
+[ADR 0038](/docs/adr/0038-agent-authority-levels-on-every-mcp-tool-and-a2a-skill)).
 
 ## A2A skills
 
@@ -353,8 +355,10 @@ at `/.well-known/agent-card.json`) with two read-only, goal-shaped skills over t
 read ports as REST and MCP: `network_demand_status` (one order by `networkRef`, or the
 orders in a `state`) and `advertised_availability` (the stored capability offers). A2A
 carries delegation only: it is not a data-sync channel, and there is no write skill
-because the MCP charter is read-only (shipment confirmation stays REST only). See
-[ADR 0030](/docs/adr/0030-a2a-inbound-adapter).
+because the MCP charter is read-only (shipment confirmation stays REST only). Both skills
+declare the AS-1 authority level L1 as the Agent Card tag `authority:L1` (they read stored
+state and compute nothing). See [ADR 0030](/docs/adr/0030-a2a-inbound-adapter) and
+[ADR 0038](/docs/adr/0038-agent-authority-levels-on-every-mcp-tool-and-a2a-skill).
 
 ## Edges that do not exist
 

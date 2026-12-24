@@ -331,6 +331,7 @@ components:
               at: "2026-09-23T08:00:00Z"
 
     NetworkOrderAcknowledged:
+      x-no-consumer-reason: "facts of the external-network channel, no consumer by decision (K19)"
       name: NetworkOrderAcknowledged
       title: Network order acknowledged (v2)
       summary: "The order settled ACKNOWLEDGED: the network's transaction status confirmed the submission."
@@ -461,9 +462,9 @@ components:
     AcknowledgementDeadlineAtRisk:
       name: AcknowledgementDeadlineAtRisk
       title: Acknowledgement deadline at risk
-      summary: "An order's 24h acknowledgement window has closed with no answer — a reported fact, not a state transition."
+      summary: "An unanswered order's 24h acknowledgement window is about to close (phase APPROACHING) or has closed (phase OVERDUE) — a reported fact, not a state transition."
       description: |
-        Raised by `SweepAcknowledgementDeadlines` for every order found still `NEW` past its `acknowledgeBy` instant (ADR 0001 §6). The sweep itself NEVER mutates the aggregate — this event re-fires on every pass for as long as the condition holds true, and a consumer must not treat it as edge-triggered. `RejectOverdueOrders` is the separate use case (its own code path, its own audit trail) that performs the actual rejection, publishing `NetworkOrderRejected` with `reason=ACKNOWLEDGEMENT_DEADLINE_MISSED`.
+        Raised by `SweepAcknowledgementDeadlines` for every order found still `NEW` within `ACK_DEADLINE_WARNING_LEAD` (default 2h) of its `acknowledgeBy` instant (`phase: APPROACHING`) or past it (`phase: OVERDUE`) (ADR 0001 §6, amended by ADR 0040; `ACK_DEADLINE_WARNING_LEAD=0` reports overdue orders only). The sweep itself NEVER mutates the aggregate — this event re-fires on every pass for as long as the condition holds true, and a consumer must not treat it as edge-triggered. `RejectOverdueOrders` is the separate use case (its own code path, its own audit trail) that performs the actual rejection, publishing `NetworkOrderRejected` with `reason=ACKNOWLEDGEMENT_DEADLINE_MISSED`; it still acts on overdue orders only.
 
         `type`: `com.warehouse.wes.network-fulfillment.networkorder.AcknowledgementDeadlineAtRisk` — `dataschema`: `urn:warehouse:network-fulfillment:events:AcknowledgementDeadlineAtRisk:v1`.
       contentType: application/cloudevents+json
@@ -496,7 +497,8 @@ components:
             data:
               networkRef: "po-1"
               siteId: "site-1"
-              acknowledgeBy: "2026-09-24T08:00:00Z"
+              acknowledgeBy: "2026-09-24T07:00:00Z"
+              phase: "OVERDUE"
               at: "2026-09-24T08:00:00Z"
 
     OrphanedHoldCancelled:
@@ -758,9 +760,9 @@ components:
     AcknowledgementDeadlineAtRiskAnalytics:
       name: AcknowledgementDeadlineAtRiskAnalytics
       title: Acknowledgement deadline at risk (analytics)
-      summary: "An order's 24h acknowledgement window has closed with no answer — a reported fact, not a state transition."
+      summary: "An unanswered order's 24h acknowledgement window is about to close (phase APPROACHING) or has closed (phase OVERDUE) — a reported fact, not a state transition."
       description: |
-        Raised by `SweepAcknowledgementDeadlines` for every order found still `NEW` past its `acknowledgeBy` instant (ADR 0001 §6), and published on the analytics topic like every other event (the composition root's fan-out publishes each event to both topics). Re-fires on every sweep pass while the condition holds — not edge-triggered. Not used by the analytics projector today (ignored as an unknown type).
+        Raised by `SweepAcknowledgementDeadlines` for every order found still `NEW` within `ACK_DEADLINE_WARNING_LEAD` of, or past, its `acknowledgeBy` instant (ADR 0001 §6, amended by ADR 0040; `phase` tells the two apart), and published on the analytics topic like every other event (the composition root's fan-out publishes each event to both topics). Re-fires on every sweep pass while the condition holds — not edge-triggered. Not used by the analytics projector today (ignored as an unknown type).
 
         `type`: `com.warehouse.wes.network-fulfillment.networkorder.AcknowledgementDeadlineAtRisk` — `dataschema`: `urn:warehouse:network-fulfillment:analytics:AcknowledgementDeadlineAtRisk:v1`.
       contentType: application/cloudevents+json
@@ -793,7 +795,8 @@ components:
             data:
               networkRef: "po-1"
               siteId: "site-1"
-              acknowledgeBy: "2026-09-24T08:00:00Z"
+              acknowledgeBy: "2026-09-24T07:00:00Z"
+              phase: "OVERDUE"
               at: "2026-09-24T08:00:00Z"
 
     OrphanedHoldCancelledAnalytics:
@@ -1187,6 +1190,10 @@ components:
           type: string
           format: date-time
           description: "The SLA instant this order has missed (or is at risk of missing)."
+        phase:
+          type: string
+          enum: [APPROACHING, OVERDUE]
+          description: "Additive at v1 (ADR 0040), optional: APPROACHING = still inside the window, within ACK_DEADLINE_WARNING_LEAD of `acknowledgeBy`; OVERDUE = past `acknowledgeBy`. Absent on events published before ADR 0040; a consumer must ignore it or treat absence as OVERDUE."
         at:
           type: string
           format: date-time

@@ -49,6 +49,7 @@ with the code — never describe a planned concept as if it exists.
   - The hold on the local order is tracked in `hold.go` (`RecordHold`,
     `SettleHold`, `HoldOrphaned(now, grace)`).
   - `AcknowledgementOverdue(now)` — still `NEW` and past `acknowledgeBy`.
+  - `AcknowledgementAtRisk(now, lead)` — still `NEW` and not before `acknowledgeBy - lead` (overdue included; a zero lead is `AcknowledgementOverdue`). The sweep uses it with `ACK_DEADLINE_WARNING_LEAD` (ADR 0040).
 - Value-object validation errors live in `internal/domain/shared`
   (`ErrEmptyNetworkRef`, `ErrEmptyNetworkLineRef`,
   `ErrEmptyNetworkProductId`, `ErrNonPositiveQuantity`, `ErrNoLines`,
@@ -69,9 +70,10 @@ Seven, published through `ports.EventPublisher`: `NetworkOrderReceived`,
   (`ports.FulfillmentPlanner.RaiseHeldOrder`), then either link + save +
   acknowledge to the network + release, or cancel + save + reject to the
   network. No promise arithmetic.
-- `SweepAcknowledgementDeadlines` — finds orders whose acknowledgement window
-  has closed with no answer and reports `AcknowledgementDeadlineAtRisk`; it
-  never changes the aggregate (ADR 0001 §6).
+- `SweepAcknowledgementDeadlines` — finds unanswered orders within
+  `ACK_DEADLINE_WARNING_LEAD` (default 2h) of, or past, `acknowledgeBy` and
+  reports `AcknowledgementDeadlineAtRisk` with `phase` `APPROACHING` or
+  `OVERDUE`; it never changes the aggregate (ADR 0001 §6, ADR 0040).
 - `RejectOverdueOrders` — the irreversible step the sweep leaves out: rejects
   the overdue order and cancels its held local order (ADR 0001 §6).
 - `ReconcileSubmittedOrders` — settles `SUBMITTED` orders by asking the

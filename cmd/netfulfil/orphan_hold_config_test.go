@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"log/slog"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -36,8 +37,8 @@ func TestOrphanHoldSweepEnabled(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Setenv("ORPHAN_HOLD_SWEEP_ENABLED", tt.raw)
 			logger, buf := warnLogger()
-			if got := orphanHoldSweepEnabled(logger); got != tt.want {
-				t.Fatalf("orphanHoldSweepEnabled(%q) = %v, want %v", tt.raw, got, tt.want)
+			if got := orphanHoldSweepEnabled(os.Getenv, logger); got != tt.want {
+				t.Fatalf("orphanHoldSweepEnabled(os.Getenv, %q) = %v, want %v", tt.raw, got, tt.want)
 			}
 			if warned := strings.Contains(buf.String(), "level=WARN"); warned != tt.warn {
 				t.Fatalf("warned = %v, want %v (log: %s)", warned, tt.warn, buf.String())
@@ -64,8 +65,8 @@ func TestOrphanHoldGrace(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Setenv("ORPHAN_HOLD_GRACE", tt.raw)
 			logger, buf := warnLogger()
-			if got := orphanHoldGrace(logger); got != tt.want {
-				t.Fatalf("orphanHoldGrace(%q) = %v, want %v", tt.raw, got, tt.want)
+			if got := orphanHoldGrace(os.Getenv, logger); got != tt.want {
+				t.Fatalf("orphanHoldGrace(os.Getenv, %q) = %v, want %v", tt.raw, got, tt.want)
 			}
 			if warned := strings.Contains(buf.String(), "level=WARN"); warned != tt.warn {
 				t.Fatalf("warned = %v, want %v (log: %s)", warned, tt.warn, buf.String())
@@ -80,12 +81,12 @@ func TestWireOrphanHoldSweep(t *testing.T) {
 	t.Setenv("ORPHAN_HOLD_GRACE", "90m")
 
 	t.Setenv("ORPHAN_HOLD_SWEEP_ENABLED", "false")
-	if got := wireOrphanHoldSweep(memory.NewNetworkOrderRepo(), nil, nil, nil, quietLogger()); got != nil {
+	if got := wireOrphanHoldSweep(os.Getenv, memory.NewNetworkOrderRepo(), nil, nil, nil, quietLogger()); got != nil {
 		t.Fatal("ORPHAN_HOLD_SWEEP_ENABLED=false must wire no sweep")
 	}
 
 	t.Setenv("ORPHAN_HOLD_SWEEP_ENABLED", "true")
-	got := wireOrphanHoldSweep(memory.NewNetworkOrderRepo(), nil, nil, nil, quietLogger())
+	got := wireOrphanHoldSweep(os.Getenv, memory.NewNetworkOrderRepo(), nil, nil, nil, quietLogger())
 	if got == nil {
 		t.Fatal("ORPHAN_HOLD_SWEEP_ENABLED=true wired no sweep")
 	}

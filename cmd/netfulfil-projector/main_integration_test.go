@@ -192,7 +192,7 @@ func TestProjectorBootsMigratesProjectsAndStopsCleanly(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Encode: %v", err)
 	}
-	writer := &kafkago.Writer{Addr: kafkago.TCP(brokers...), Balancer: &kafkago.Hash{}}
+	writer := &kafkago.Writer{RequiredAcks: kafkago.RequireOne, Addr: kafkago.TCP(brokers...), Balancer: &kafkago.Hash{}}
 	t.Cleanup(func() { _ = writer.Close() })
 	msgs := make([]kafkago.Message, 0, len(encoded))
 	for _, e := range encoded {

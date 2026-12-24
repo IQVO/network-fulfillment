@@ -10,8 +10,8 @@ cluster.
 
 The binary's side is a scan of the source, not a list kept in this file: every
 non-test Go file under cmd/netfulfil and internal/ is searched for the calls that
-read the environment (os.Getenv, the local getenv, LookupEnv, durationEnv, envInt
-and the `get` accessor of loadBootConfig/loadNetworkConfig). The chart's side is
+read the environment (os.Getenv, LookupEnv, and the injected `get` lookup run() hands
+every reader: envOr(get, ...), durationEnv(get, ...), envInt(get, ...), get(...)). The chart's side is
 what the api Deployment's container sees: the keys of the main ConfigMap
 (mounted with envFrom) plus its inline env entries.
 
@@ -66,11 +66,15 @@ STUB_ONLY = {"NETWORK_SEED_FILE"}
 # rendered from an optional chart value: both renders below set it.
 BOTH_MODES = {"NETWORK_SITE_MAP"}
 
-# The calls that read the environment. `get(` is the accessor loadBootConfig and
-# loadNetworkConfig are handed (os.Getenv in production, a map in the tests).
+# The calls that read the environment. run(ctx, get) hands ONE lookup (os.Getenv in
+# production, a map in the tests) to every reader, so the readers take it first:
+# `get(` itself, envOr(get, "X", fallback), durationEnv(get, "X", d) and
+# envInt(get, logger, "X", n). The pre-injection spellings stay recognised.
+_IDENT = r'[A-Za-z_][A-Za-z0-9_]*'
 _READERS = [
-    re.compile(r'\b(?:os\.Getenv|os\.LookupEnv|getenv|durationEnv)\(\s*"([A-Z][A-Z0-9_]*)"'),
-    re.compile(r'\benvInt\(\s*[A-Za-z_][A-Za-z0-9_]*\s*,\s*"([A-Z][A-Z0-9_]*)"'),
+    re.compile(r'\b(?:os\.Getenv|os\.LookupEnv|getenv)\(\s*"([A-Z][A-Z0-9_]*)"'),
+    re.compile(r'\b(?:envOr|durationEnv)\(\s*(?:' + _IDENT + r'\s*,\s*)?"([A-Z][A-Z0-9_]*)"'),
+    re.compile(r'\benvInt\(\s*' + _IDENT + r'\s*,\s*(?:' + _IDENT + r'\s*,\s*)?"([A-Z][A-Z0-9_]*)"'),
     re.compile(r'(?<![A-Za-z0-9_.])get\(\s*"([A-Z][A-Z0-9_]*)"'),
 ]
 

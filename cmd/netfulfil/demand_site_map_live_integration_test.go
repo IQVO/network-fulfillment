@@ -18,6 +18,7 @@ import (
 //
 // Named to sort before e2e_integration_test.go (see demand_live_integration_test.go).
 func TestLiveDemand_SiteMapSendsTheWarehouseSite(t *testing.T) {
+	parallelRig(t)
 	const networkSite, warehouseSite = "site-1", "AUS3"
 	ctx, cancel := context.WithTimeout(context.Background(), 270*time.Second)
 	defer cancel()

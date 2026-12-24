@@ -89,6 +89,7 @@ func TestPublisherKeysMessagesForSameNetworkRefOntoTheSamePartition(t *testing.T
 	// Publish's plain Send(ctx, enc...) still writes to the real topic
 	// name kafkago.Message carries (enc.Topic), not the constant.
 	writer := &kafkago.Writer{
+		RequiredAcks:           kafkago.RequireOne,
 		Addr:                   kafkago.TCP(brokers...),
 		Balancer:               &kafkago.Hash{},
 		AllowAutoTopicCreation: true,

@@ -96,6 +96,7 @@ func (r *inboundRig) receiptStatus(t *testing.T, ctx context.Context, asn string
 // the carton events before it) to POST /vendor/inbound-receipts, once, whatever
 // is redelivered, restarted or produced for another ASN.
 func TestInboundReceipt_ClosedReceiptIsReportedExactlyOnce(t *testing.T) {
+	parallelRig(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 270*time.Second)
 	defer cancel()
 	rig := startInboundRig(t, ctx)
@@ -147,7 +148,9 @@ func TestInboundReceipt_ClosedReceiptIsReportedExactlyOnce(t *testing.T) {
 	})
 
 	t.Run("the transaction is recorded in the ledger and the projection ignores foreign ASNs", func(t *testing.T) {
-		expectEqual(t, "ledger status", rig.text(t, ctx, `SELECT status FROM network_submissions WHERE kind = 'INBOUND_RECEIPT' AND subject = 'SHP-R'`), "SUCCESS")
+		expectSettled(t, ctx, "ledger status", "SUCCESS", func() string {
+			return rig.text(t, ctx, `SELECT status FROM network_submissions WHERE kind = 'INBOUND_RECEIPT' AND subject = 'SHP-R'`)
+		})
 		if tx := rig.text(t, ctx, `SELECT transaction_id FROM network_submissions WHERE kind = 'INBOUND_RECEIPT' AND subject = 'SHP-R'`); !strings.HasPrefix(tx, "tx-rcpt-") {
 			t.Fatalf("transaction id = %q", tx)
 		}
@@ -169,6 +172,7 @@ func TestInboundReceipt_ClosedReceiptIsReportedExactlyOnce(t *testing.T) {
 // TestInboundReceipt_ARefusalByTheNetworkParksTheReceipt: a receipt the network
 // fails for good is REJECTED, logged, and not sent again.
 func TestInboundReceipt_ARefusalByTheNetworkParksTheReceipt(t *testing.T) {
+	parallelRig(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 270*time.Second)
 	defer cancel()
 	rig := startInboundRig(t, ctx)

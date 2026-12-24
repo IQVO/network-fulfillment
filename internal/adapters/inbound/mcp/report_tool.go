@@ -172,5 +172,6 @@ func (d Deps) registerReportTool(server *mcp.Server) {
 		Name:        "get_acknowledgement_report",
 		Description: "Return the network-fulfillment 'Network Order Acknowledgement & Translation' report for a time window, bucketed by day: orders received, orders acknowledged, orders rejected (split by untranslatable-SKU catalogue gap vs. genuine domain refusal vs. a submission the network itself refused), acknowledgement deadlines missed, and the average acknowledgement latency in seconds. Reads via the netfulfil-reports REST service, never the analytical database directly.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: readOnly},
+		Meta:        authorityL1Meta(),
 	}, d.getAcknowledgementReport)
 }

@@ -1,7 +1,7 @@
 # Derived from: apis/openapi.yaml (schema NetworkOrder.state: NEW, SUBMITTED,
 # ACKNOWLEDGED, REJECTED, CONFIRMED) and .claude/rules/domain-model.md
 # (ReconcileSubmittedOrders, SweepAcknowledgementDeadlines, RejectOverdueOrders);
-# docs/adr/0001 §5-§6, 0016. The network's reply to a submission is only
+# docs/adr/0001 §5-§6, 0016, 0040. The network's reply to a submission is only
 # accepted-for-processing until its transaction-status record says otherwise.
 Feature: Acknowledgement lifecycle
   An order is acknowledged only when the network's own transaction-status
@@ -21,6 +21,30 @@ Feature: Acknowledgement lifecycle
     And the network order has a local order
     And the held order was released and not cancelled
     And the domain event "NetworkOrderAcknowledged" was published 1 time for "po-1"
+
+  @bdd
+  Scenario: A release order-management fails is retried by the release pass, never cancelled
+    Given a network order "po-1" in state "SUBMITTED"
+    And order-management fails to release held orders
+    When the acknowledgement reconciliation runs
+    And I request network order "po-1"
+    Then the network order state is "ACKNOWLEDGED"
+    And the hold of network order "po-1" is open
+    And order-management had 0 held orders released
+    When order-management releases held orders again
+    And the held-order release pass runs
+    Then the hold of network order "po-1" is settled as "RELEASED"
+    And order-management had 1 held order released
+    And order-management had 0 held orders cancelled
+    And the domain event "NetworkOrderAcknowledged" was published 1 time for "po-1"
+
+  @bdd
+  Scenario: A released hold is not released again by the next pass
+    Given a network order "po-1" in state "SUBMITTED"
+    When the acknowledgement reconciliation runs
+    And the held-order release pass runs
+    Then the hold of network order "po-1" is settled as "RELEASED"
+    And order-management had 1 held order released
 
   @bdd
   Scenario: A submission the network has not settled leaves the order SUBMITTED and the hold in place
@@ -75,6 +99,36 @@ Feature: Acknowledgement lifecycle
   Scenario: The deadline sweep ignores an order still inside its window
     Given a network order "po-1" in state "NEW"
     And 23 hours pass
+    When the acknowledgement deadline sweep runs
+    Then the domain event "AcknowledgementDeadlineAtRisk" was not published for "po-1"
+
+  @bdd
+  Scenario: The deadline sweep warns while the window is about to close
+    Given a network order "po-1" in state "NEW"
+    And the acknowledgement warning lead is 2 hours
+    And 23 hours pass
+    When the acknowledgement deadline sweep runs
+    And I request network order "po-1"
+    Then the network order state is "NEW"
+    And the domain event "AcknowledgementDeadlineAtRisk" was published 1 time for "po-1"
+    And the "AcknowledgementDeadlineAtRisk" event for "po-1" carries phase "APPROACHING"
+
+  @bdd
+  Scenario: The warning turns overdue once the window has closed
+    Given a network order "po-1" in state "NEW"
+    And the acknowledgement warning lead is 2 hours
+    And 23 hours pass
+    When the acknowledgement deadline sweep runs
+    And 2 hours pass
+    And the acknowledgement deadline sweep runs
+    Then the domain event "AcknowledgementDeadlineAtRisk" was published 2 times for "po-1"
+    And the "AcknowledgementDeadlineAtRisk" event for "po-1" carries phase "OVERDUE"
+
+  @bdd
+  Scenario: The sweep stays quiet before the warning lead
+    Given a network order "po-1" in state "NEW"
+    And the acknowledgement warning lead is 2 hours
+    And 21 hours pass
     When the acknowledgement deadline sweep runs
     Then the domain event "AcknowledgementDeadlineAtRisk" was not published for "po-1"
 

@@ -71,6 +71,7 @@ func (r *inboundRig) shipmentStatus(t *testing.T, ctx context.Context, ref strin
 // polled, its GTINs resolved once, the ASN registered once with the hierarchical
 // cartons and the per-SKU roll-up, and a restart or a replay changes nothing.
 func TestInboundIntake_PollToAsnRegistration(t *testing.T) {
+	parallelRig(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 270*time.Second)
 	defer cancel()
 	rig := startInboundRig(t, ctx)
@@ -159,6 +160,7 @@ func TestInboundIntake_PollToAsnRegistration(t *testing.T) {
 // product-master does not know is a recorded failure with a backoff, never a
 // guess; once the product is declared the next due attempt registers it.
 func TestInboundIntake_UnknownGtinWaitsThenRegisters(t *testing.T) {
+	parallelRig(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 270*time.Second)
 	defer cancel()
 	rig := startInboundRig(t, ctx)
@@ -190,6 +192,7 @@ func TestInboundIntake_UnknownGtinWaitsThenRegisters(t *testing.T) {
 // the data that inbound-receiving stores (replay class FINAL, ADR 0037) is recorded as
 // REJECTED and not retried.
 func TestInboundIntake_AVerdictFromInboundReceivingParksTheShipment(t *testing.T) {
+	parallelRig(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 270*time.Second)
 	defer cancel()
 	rig := startInboundRig(t, ctx)
@@ -212,6 +215,7 @@ func TestInboundIntake_AVerdictFromInboundReceivingParksTheShipment(t *testing.T
 // once the callee lets the request pass, the next due attempt registers it under the
 // SAME Idempotency-Key.
 func TestInboundIntake_AReleasedRefusalIsRetriedUnderTheSameKeyAndRegisters(t *testing.T) {
+	parallelRig(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 270*time.Second)
 	defer cancel()
 	rig := startInboundRig(t, ctx)

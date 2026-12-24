@@ -14,10 +14,10 @@ run each layer, and what every CI job in `.github/workflows/ci.yml` does.
 | Layer | Where | How many | Run with | Needs |
 | --- | --- | --- | --- | --- |
 | Unit (domain, use cases, adapters with fakes, `httptest`) | `internal/**/*_test.go`, `cmd/netfulfil/*_test.go` | 68 test files without a build tag (not counting the BDD and architecture files below) | `make test` | Go only |
-| BDD / acceptance (godog) | `features/*.feature`, step code in `features_*_test.go` at the repo root | 20 feature files, 192 `Scenario`/`Scenario Outline` blocks that expand to 279 executed scenarios, 2292 steps; no scenario is tagged `@known-bug` any more | `make bdd` | Go only |
+| BDD / acceptance (godog) | `features/*.feature`, step code in `features_*_test.go` at the repo root | 23 feature files, 222 `Scenario`/`Scenario Outline` blocks that expand to 279 executed scenarios, 2292 steps; no scenario is tagged `@known-bug` any more | `make bdd` | Go only |
 | Integration (testcontainers) | files with `//go:build integration` | 20 files | `make integration` | Docker |
 | Architecture fitness | `internal/architecture/` | 11 files, 25 `Test*` functions | `make arch-test` | Go only |
-| Mutation | `gremlins` on `./internal/domain/networkorder` | thresholds in `.gremlins.yaml` | `make mutation` | `gremlins` v0.6.0 |
+| Mutation | `gremlins` once per `./internal/domain/*/` package | thresholds in `.gremlins.yaml` | `make mutation` | `gremlins` v0.6.0 |
 | API contract lint | `apis/openapi.yaml` | Spectral, `.spectral.yaml` | CI `api-lint` only | Node 20 |
 | Chart tests | `charts/network-fulfillment/tests/*.py` | 2 scripts | CI `helm-lint` only | Helm, Python, PyYAML |
 | Frontend | `web/src/**/*.test.ts(x)` | 2 test files (vitest) | `npm test` in `web/` | Node; **no CI job** |
@@ -169,8 +169,8 @@ scenarios, and there are none).
 Output of `go test . -run TestFeatures -count=1 -v` on this branch:
 
 ```text
-279 scenarios (279 passed)
-2292 steps (2292 passed)
+316 scenarios (316 passed)
+2508 steps (2508 passed)
 --- PASS: TestFeatures (11.12s)
 ```
 
@@ -236,15 +236,26 @@ Makefile comment and the tests themselves only need Docker.
 
 ## Mutation testing
 
-`make mutation` runs `gremlins unleash ./internal/domain/networkorder` with
-`.gremlins.yaml`: one worker, `timeout-coefficient` 30, thresholds
-`efficacy: 99` and `mutant-coverage: 92`. gremlins fails when the measured
-value is **at or below** a threshold. The file records the measurement the
-thresholds came from: 14 killed, 0 lived, 1 not covered (the
-`AcknowledgementWindow` constant), so 100 % efficacy and 93.33 % mutant
-coverage. That measurement predates `internal/domain/capabilityoffer`;
-re-measure before widening the fast subset. `make mutation-full` runs the
-whole `./internal/domain` tree; no CI job runs it.
+`make mutation` (the CI `mutation-fast` job) runs `gremlins unleash` once per
+package of the Makefile's `MUTATION_FAST_PKGS` (every `./internal/domain/*/`
+package: `capabilityoffer`, `networkorder`, `shared`) with `.gremlins.yaml`:
+one worker, `timeout-coefficient` 30, thresholds `efficacy: 99` and
+`mutant-coverage: 92`. gremlins fails when the measured value is **at or
+below** a threshold. Measured 2026-12-19 (recorded in `.gremlins.yaml`, table
+in `MUTATION.md`): `capabilityoffer` 9 killed, 0 lived (100 % / 100 %);
+`networkorder` 50 killed, 0 lived, 1 not covered (the `AcknowledgementWindow`
+constant), so 100 % efficacy and 98.04 % mutant coverage; `shared` has no
+mutants. `make mutation-full` runs the whole `./internal/domain` tree; no CI
+job runs it.
+
+The model-based rapid tests these runs measure (`TestNetworkOrderModelProp`,
+`TestNetworkOrderServiceModelProp`) each run random command sequences against
+an independent model and check every return, error, event and invariant, with
+a `...Coverage` twin that fails when an action never ran; `PBT.md` (section
+"Model-based coverage") classifies every package, following the fleet rule
+`.claude/rules/fleet/property-and-fuzz-testing.md`. `make prop` runs every
+property test at 1000 checks per property (only the packages that import
+rapid).
 
 ## Make targets
 
@@ -255,7 +266,7 @@ whole `./internal/domain` tree; no CI job runs it.
 | `make check-all` | `check` plus `coverage` (90 % gate), `arch-test`, `bdd` |
 | `make test` / `bdd` / `integration` / `arch-test` | the layers above |
 | `make coverage` | race tests with `-coverpkg` on domain and application, then the gate |
-| `make mutation` / `mutation-full` | gremlins, fast subset / whole domain |
+| `make mutation` / `mutation-full` | gremlins, once per domain package / whole domain |
 | `make vuln` | `govulncheck ./...` |
 | `make lint` | `golangci-lint run ./...` |
 | `make guide-lint` / `harness-test` | `scripts/harness/guide_lint.py` / `test_hook.py` |
@@ -277,7 +288,7 @@ requests into them, weekly (`cron: 0 6 * * 1`) and on manual dispatch.
 | `bdd` | `go test ./... -run TestFeatures -v` | every run |
 | `integration` | build and vet with `-tags=integration`, then the integration suite | every run |
 | `api-lint` | Spectral on `apis/openapi.yaml` (`--fail-severity=warn`) | every run |
-| `mutation-fast` | `gremlins unleash ./internal/domain/networkorder` | every run |
+| `mutation-fast` | `make mutation`: `gremlins unleash` per `./internal/domain/*/` package | every run |
 | `vuln` | `govulncheck ./...` | every run |
 | `helm-lint` | `helm lint charts/network-fulfillment` and the two chart wiring scripts | every run |
 | `arch-test` | `go test ./internal/architecture/... -v` | every run |

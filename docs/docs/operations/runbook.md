@@ -35,7 +35,7 @@ assume the release name `network-fulfillment`, which is what
 All HPA blocks default to `enabled: false`. When one is enabled, the matching
 Deployment omits `replicas:` so the HPA owns it.
 
-### In the local kind cluster
+### In the local k3s cluster
 
 `warehouse-infra` deploys this chart from `terraform/network-fulfillment.tf`
 (not from `local.services`) through an ArgoCD Application. As read from that
@@ -67,7 +67,7 @@ On push to `main`, CI's `docker-publish` job pushes
 `ghcr.io/iqvo/network-fulfillment`, signs it keylessly with cosign and attests
 an SPDX SBOM. `release` then bumps semver from the latest `vX.Y.Z` tag,
 re-tags the image, pushes the chart to `oci://ghcr.io/iqvo`, and cuts the git
-tag and a GitHub Release with the chart `.tgz`. The kind cluster does not use
+tag and a GitHub Release with the chart `.tgz`. The k3s cluster does not use
 those images: `warehouse-infra` builds `warehouse/network-fulfillment:local-<hash>`
 from the sibling checkout and loads it into kind.
 
@@ -159,7 +159,7 @@ consumer first.
 - Use `MIGRATIONS_DATABASE_URL` whenever `DATABASE_URL` goes through
   PgBouncer. `golang-migrate` takes a session-level `pg_advisory_lock`, which
   does not work in PgBouncer's transaction-pooling mode, and concurrent
-  replicas then crash-loop (ADR 0007). In the kind cluster the Secret carries
+  replicas then crash-loop (ADR 0007). In the k3s cluster the Secret carries
   both keys.
 - Migration `0005_hold_outcome` is additive for data (two nullable columns,
   new CHECKs, a partial index) and **drops** the `local_order_requires_answer`
@@ -181,7 +181,7 @@ consumer first.
 ## Kafka
 
 One broker for the whole platform (in-cluster Bitnami; `localhost:9092` from
-the host through the kind cluster's external access). Every message is a
+the host through the k3s cluster's external access). Every message is a
 CloudEvents 1.0 structured-mode event with header
 `content-type: application/cloudevents+json; charset=UTF-8` (ADR 0008).
 
@@ -305,7 +305,8 @@ for the same `networkRef` may already have been delivered.
 | --- | --- | --- |
 | Poller | immediately at start, then every `POLL_INTERVAL` | `PollDemand(since)` on the gateway, then `ReceiveNetworkDemand` per unit. The watermark advances only after a pass with no failure. The watermark is kept in the process and starts at zero, so every boot re-reads what the network still lists. In live mode each poll first converges the sites onto network nodes (see [the live adapter](#the-live-retail-network-adapter)). |
 | `ReconcileSubmittedOrders` | every `POLL_INTERVAL` (first run after one interval) | settles every `SUBMITTED` order from the gateway's submission status. In live mode that is the network's transaction record, and an answer whose call never got through is sent again from the stored body. |
-| `SweepAcknowledgementDeadlines` | every `SWEEP_INTERVAL` | publishes `AcknowledgementDeadlineAtRisk` for every overdue `NEW` order, on every pass while it stays overdue. |
+| `ReleaseAcknowledgedHolds` | every `POLL_INTERVAL`, own ticker, always on | releases the order-management hold of each `ACKNOWLEDGED` or `CONFIRMED` order whose release was never confirmed (no `hold_outcome`), at most `HOLD_RELEASE_BATCH` (default `100`, at most `1000`) per pass, never-attempted first, then the least recently failed, then oldest `acknowledgeBy`, and records `RELEASED` (ADR 0039). `order-not-found`/`order-not-held` are recorded and never retried; any other failure is retried next pass. Never cancels a hold. Logs `held orders released` (Info) when it released, failed or settled any; counter `network_fulfillment.held_orders.released{outcome}`. |
+| `SweepAcknowledgementDeadlines` | every `SWEEP_INTERVAL` | publishes `AcknowledgementDeadlineAtRisk` for every `NEW` order within `ACK_DEADLINE_WARNING_LEAD` (default 2h) of, or past, `acknowledgeBy` (`phase` `APPROACHING`, then `OVERDUE`; ADR 0040), on every pass while that holds. WARN `acknowledgement deadlines missed` only for overdue orders; INFO `acknowledgement deadlines approaching` inside the lead. |
 | `RejectOverdueOrders` | every `SWEEP_INTERVAL`, own ticker | cancels the order-management hold (if one is recorded and still open) and rejects each overdue `NEW` order with `ACKNOWLEDGEMENT_DEADLINE_MISSED`. |
 | `SweepOrphanedHolds` | every `SWEEP_INTERVAL`, own ticker, unless `ORPHAN_HOLD_SWEEP_ENABLED=false` | the backstop for `RejectOverdueOrders` (ADR 0024): cancels the order-management hold of a `NEW` or `REJECTED` order that nobody decided, once `now > acknowledgeBy + ORPHAN_HOLD_GRACE`, records the outcome and publishes `OrphanedHoldCancelled`. Never changes the order's state. See [A held order is stuck in order-management](#a-held-order-is-stuck-in-order-management). |
 | `RecomputeCapabilityOffers` | every `RECOMPUTE_INTERVAL`, only when enabled | upserts one `capability_offers` row per known SKU. |
@@ -315,6 +316,30 @@ for the same `networkRef` may already have been delivered.
 | `ShipmentConfirmed` consumer | continuous, every mode | confirms the network orders of a departed load through `ConfirmNetworkOrderShipment` (ADR 0014 addendum). See [Dead letters](#dead-letters). |
 | `IntakeInboundShipments`, `ReturnInboundReceipts` | live mode only: at once, then every `INBOUND_INTAKE_INTERVAL` (default `30s`) | register polled seller shipments as ASNs and report closed receipts to the network (ADR 0028). See [the inbound loop](#the-inbound-loop-adr-0028). |
 | Outbox relay | continuous | see above. |
+
+**Before upgrading to migration `0016` (ADR 0039)**, preview the release pass's first backlog:
+every committed order with a recorded hold and no outcome is released again,
+`HOLD_RELEASE_BATCH` per `POLL_INTERVAL`. Rows older than order-management's 24 h
+`IDEMPOTENCY_KEY_TTL` are fresh releases, not replays: a held order whose release was really
+lost goes to the floor now, possibly after the network's ship-by. The release key was minted
+when the order was acknowledged, somewhere between `received_at` and `acknowledge_by`, so the
+query brackets that count: `at_least_past_key_ttl` is certainly past the TTL,
+`at_most_past_key_ttl` may be.
+
+```sql
+SELECT count(*) AS backlog,
+       count(*) FILTER (WHERE acknowledge_by < now() - interval '24 hours') AS at_least_past_key_ttl,
+       count(*) FILTER (WHERE received_at < now() - interval '24 hours') AS at_most_past_key_ttl,
+       min(acknowledge_by) AS oldest
+FROM network_orders
+WHERE local_order_id IS NOT NULL
+  AND hold_outcome IS NULL
+  AND state IN ('ACKNOWLEDGED', 'CONFIRMED');
+```
+
+After the upgrade the same query shows what is still open; a hold whose
+`hold_release_attempted_at` keeps moving is one order-management refuses on every attempt (see the
+WARN `held order release failed` for its slug).
 
 Use-case details: [ddd/use-cases.md](/docs/ddd/use-cases).
 
@@ -407,7 +432,7 @@ kubectl -n <apps namespace> rollout restart deployment/network-fulfillment
 ### Rotate database credentials
 
 The chart reads `DATABASE_URL` / `MIGRATIONS_DATABASE_URL` from
-`database.existingSecret` (`network-fulfillment-db` in kind) and
+`database.existingSecret` (`network-fulfillment-db` in k3s) and
 `ANALYTICS_DATABASE_URL` from `analytics.database.existingSecret`. Update the
 Secret, then `kubectl rollout restart` the api and mcp Deployments (OLTP) or
 the projector and reports Deployments (analytics). The `checksum/secret`
@@ -470,7 +495,7 @@ exists, and `SweepOrphanedHolds` cancels the ones nobody decided.
    `hold_outcome`, `state` is `NEW` or `REJECTED`, and `now` is strictly after
    `acknowledgeBy + ORPHAN_HOLD_GRACE` (default `1h`). So an orphan is freed
    within `ORPHAN_HOLD_GRACE + SWEEP_INTERVAL` after the window closes
-   (with the kind overlay's `sweepInterval = "5m"` and the default grace,
+   (with the k3s overlay's `sweepInterval = "5m"` and the default grace,
    about 1 h 5 min).
 3. It calls `DELETE /orders/{id}` and records the answer in `hold_outcome`
    (with `hold_settled_at`), so the next pass finds nothing:
@@ -589,7 +614,7 @@ the delay, set `ORPHAN_HOLD_GRACE` (a Go duration, `0` = none).
 
 `NETWORK_MODE=live` ([ADR 0026](/docs/adr/0026-live-retail-network-adapter-demand-loop))
 makes the gateway call the retail network's Vendor API. The chart's default, the
-kind cluster and every e2e run stay `stub`; the flip to `live` in an environment
+k3s cluster and every e2e run stay `stub`; the flip to `live` in an environment
 is a values change (`config.networkMode`, `config.networkBaseUrl`,
 `config.networkVendorId`, optionally `networkNodes.nodes`) and the render refuses
 it without the first three. There is no credential and no timeout variable.

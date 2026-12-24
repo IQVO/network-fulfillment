@@ -65,7 +65,10 @@ type acknowledgementDeadlineAtRisk struct {
 	NetworkRef    shared.NetworkRef `json:"networkRef"`
 	SiteId        shared.SiteId     `json:"siteId"`
 	AcknowledgeBy time.Time         `json:"acknowledgeBy"`
-	At            time.Time         `json:"at"`
+	// Phase is additive at v1 (ADR 0040): optional, omitted when unset so
+	// a pre-0040 payload keeps its bytes.
+	Phase shared.AcknowledgementRiskPhase `json:"phase,omitempty"`
+	At    time.Time                       `json:"at"`
 }
 
 // orphanedHoldCancelled is the wire shape of shared.OrphanedHoldCancelled
@@ -112,7 +115,7 @@ func Payload(event shared.DomainEvent) (any, error) {
 		}, nil
 	case shared.AcknowledgementDeadlineAtRisk:
 		return acknowledgementDeadlineAtRisk{
-			NetworkRef: e.NetworkRef, SiteId: e.SiteId, AcknowledgeBy: e.AcknowledgeBy, At: e.At,
+			NetworkRef: e.NetworkRef, SiteId: e.SiteId, AcknowledgeBy: e.AcknowledgeBy, Phase: e.Phase, At: e.At,
 		}, nil
 	case shared.OrphanedHoldCancelled:
 		return orphanedHoldCancelled{

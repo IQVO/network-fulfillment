@@ -81,15 +81,15 @@ func loadInboundConfig(get func(string) string, mode retailnetwork.Mode) (inboun
 }
 
 // inboundIntakeInterval bounds how often the intake loop runs.
-func inboundIntakeInterval() time.Duration {
-	return durationEnv("INBOUND_INTAKE_INTERVAL", defaultInboundIntakeInterval)
+func inboundIntakeInterval(get envFunc) time.Duration {
+	return durationEnv(get, "INBOUND_INTAKE_INTERVAL", defaultInboundIntakeInterval)
 }
 
 // networkSites are the sites this service owns on the network: SITE_ID plus every
 // site of the node definitions (the same set the gateway converges onto nodes).
-func networkSites(nodes []retailnetwork.NodeDefinition) []shared.SiteId {
-	seen := map[shared.SiteId]bool{siteId(): true}
-	sites := []shared.SiteId{siteId()}
+func networkSites(get envFunc, nodes []retailnetwork.NodeDefinition) []shared.SiteId {
+	seen := map[shared.SiteId]bool{siteId(get): true}
+	sites := []shared.SiteId{siteId(get)}
 	for _, n := range nodes {
 		if s := shared.SiteId(n.SiteCode); !seen[s] {
 			seen[s] = true
@@ -116,15 +116,13 @@ type inboundLoop struct {
 }
 
 // wireInboundLoop builds the loop, or returns nil when the mode has none.
-func wireInboundLoop(
-	cfg inboundConfig,
+func wireInboundLoop(get envFunc, cfg inboundConfig,
 	gateway ports.NetworkGateway,
 	sites []shared.SiteId,
 	pool *pgxpool.Pool,
 	brokers []string,
 	breaker resilience.StateRecorder,
-	logger *slog.Logger,
-) (*inboundLoop, error) {
+	logger *slog.Logger) (*inboundLoop, error) {
 	if !cfg.enabled {
 		return nil, nil
 	}
@@ -141,7 +139,7 @@ func wireInboundLoop(
 		return nil, err
 	}
 	repo := postgres.NewInboundShipmentRepo(pool)
-	logger.Info("inbound loop wired", "sites", len(sites), "inboundReceiving", cfg.inboundReceivingURL, "productMaster", cfg.productMasterURL, "interval", inboundIntakeInterval())
+	logger.Info("inbound loop wired", "sites", len(sites), "inboundReceiving", cfg.inboundReceivingURL, "productMaster", cfg.productMasterURL, "interval", inboundIntakeInterval(get))
 	projection := postgres.NewReceiptProjectionRepo(pool)
 	return &inboundLoop{
 		returns:  &usecases.ReturnInboundReceipts{Receipts: projection, Gateway: inbound, Clock: system.Clock{}, Logger: logger},
@@ -152,7 +150,7 @@ func wireInboundLoop(
 			Registrar: inboundreceiving.New(receivingREST),
 			Clock:     system.Clock{}, Logger: logger,
 		},
-		interval: inboundIntakeInterval(),
+		interval: inboundIntakeInterval(get),
 		logger:   logger,
 	}, nil
 }
@@ -161,15 +159,14 @@ func wireInboundLoop(
 // caller cancels it through the returned func, after serve has returned, and
 // before the pool closes). requestShutdown is what the loop calls when its
 // receipt consumer dies. In stub mode the loop is nil and nothing starts.
-func startInboundLoop(
-	ctx context.Context,
+func startInboundLoop(get envFunc, ctx context.Context,
 	requestShutdown func(),
 	cfg bootConfig,
 	in infra,
 	breaker resilience.StateRecorder,
 	logger *slog.Logger,
 ) (*inboundLoop, context.CancelFunc, error) {
-	loop, err := wireInboundLoop(cfg.inbound, in.gateway, in.sites, in.pool, cfg.kafkaBrokers, breaker, logger)
+	loop, err := wireInboundLoop(get, cfg.inbound, in.gateway, in.sites, in.pool, cfg.kafkaBrokers, breaker, logger)
 	loopCtx, cancel := context.WithCancel(ctx)
 	if err != nil {
 		cancel()

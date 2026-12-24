@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"sort"
 	"strings"
@@ -150,7 +151,7 @@ func decodeStrict(raw []byte, dst any) error {
 	if err := dec.Decode(dst); err != nil {
 		return err
 	}
-	if dec.More() {
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
 		return errors.New("unexpected data after the JSON document")
 	}
 	return nil
@@ -181,10 +182,23 @@ func (d Deps) networkDemandStatus(ctx context.Context, rawArgs json.RawMessage) 
 	return d.listOrders(ctx, state)
 }
 
-func (d Deps) oneOrder(ctx context.Context, rawRef string) (networkDemand, string, *problem) {
-	ref := strings.TrimSpace(rawRef)
-	if ref == "" {
+// paddedArgument refuses a value with leading or trailing white space: REST and MCP take every
+// reference and filter verbatim (" po-1 " is an unknown order, " new " is not a state), so this
+// skill neither trims nor matches a padded value, it answers the same validation error as any
+// other bad argument. A blank value is the caller's "must not be empty" check, not this one.
+func paddedArgument(name, v string) *problem {
+	if t := strings.TrimSpace(v); t != "" && t != v {
+		return problemInvalidArgument(name + " must not have leading or trailing white space")
+	}
+	return nil
+}
+
+func (d Deps) oneOrder(ctx context.Context, ref string) (networkDemand, string, *problem) {
+	if strings.TrimSpace(ref) == "" {
 		return networkDemand{}, "", problemInvalidArgument("networkRef must not be empty")
+	}
+	if p := paddedArgument("networkRef", ref); p != nil {
+		return networkDemand{}, "", p
 	}
 	o, err := d.Orders.FindByRef(ctx, shared.NetworkRef(ref))
 	if err != nil {
@@ -204,7 +218,10 @@ func parseState(raw *string) (networkorder.State, *problem) {
 	if raw == nil {
 		return "", nil
 	}
-	state := networkorder.State(strings.TrimSpace(*raw))
+	if p := paddedArgument("state", *raw); p != nil {
+		return "", p
+	}
+	state := networkorder.State(*raw)
 	switch state {
 	case networkorder.StateNew, networkorder.StateSubmitted, networkorder.StateAcknowledged, networkorder.StateRejected, networkorder.StateConfirmed:
 		return state, nil
@@ -258,9 +275,18 @@ func (d Deps) advertisedAvailability(ctx context.Context, rawArgs json.RawMessag
 	if d.Offers == nil {
 		return advertisedAvailability{}, "", problemDependencyUnavailable("the capability offer store is not wired into this agent")
 	}
-	for name, v := range map[string]*string{"sku": args.SKU, "siteId": args.SiteId} {
-		if v != nil && strings.TrimSpace(*v) == "" {
-			return advertisedAvailability{}, "", problemInvalidArgument(name + " must not be empty when given")
+	for _, a := range []struct {
+		name string
+		v    *string
+	}{{"sku", args.SKU}, {"siteId", args.SiteId}} {
+		if a.v == nil {
+			continue
+		}
+		if strings.TrimSpace(*a.v) == "" {
+			return advertisedAvailability{}, "", problemInvalidArgument(a.name + " must not be empty when given")
+		}
+		if p := paddedArgument(a.name, *a.v); p != nil {
+			return advertisedAvailability{}, "", p
 		}
 	}
 	offers, err := d.Offers.ListAll(ctx)
@@ -270,7 +296,7 @@ func (d Deps) advertisedAvailability(ctx context.Context, rawArgs json.RawMessag
 	out := advertisedAvailability{Offers: make([]capabilityOfferDTO, 0, len(offers))}
 	for _, o := range offers {
 		dto := toCapabilityOfferDTO(o)
-		if (args.SKU != nil && dto.SKU != strings.TrimSpace(*args.SKU)) || (args.SiteId != nil && dto.SiteId != strings.TrimSpace(*args.SiteId)) {
+		if (args.SKU != nil && dto.SKU != *args.SKU) || (args.SiteId != nil && dto.SiteId != *args.SiteId) {
 			continue
 		}
 		out.Offers = append(out.Offers, dto)
@@ -303,7 +329,7 @@ func problemFromError(err error, ref ...string) *problem {
 		}
 		return problemOrderNotFound(r)
 	default:
-		slog.Error("a2a skill failed", "error", err)
+		slog.Error("a2a skill failed", "error", logReplacer.Replace(err.Error()))
 		return problemInternal()
 	}
 }

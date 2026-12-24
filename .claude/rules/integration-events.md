@@ -93,6 +93,12 @@ packages and never hand-roll an envelope struct.
   numbers as fleet identities, no ASINs, no network status codes, no PII.
 - Every published message is documented in `apis/asyncapi.yaml` with its
   exact `type` and `dataschema`; update it in the same PR.
+- A published message no service consumes by decision (the five
+  external-network facts on `warehouse.network-fulfillment.events`) carries
+  the native `x-no-consumer-reason` extension at `components/messages`
+  level, in the same PR — the ecosystem's orphan-event sensor reads it
+  from the contract (its `specs/no-consumer-reasons.yaml` allowlist is
+  empty by design), so the catalog never needs an entry for it.
 - Each published type has a golden exact-JSON test (all attributes + the
   content-type header) in `internal/adapters/outbound/kafka/*_test.go`.
 - Kafka integration tests start their own broker via testcontainers

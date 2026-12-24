@@ -304,6 +304,22 @@ def check_outbox_max_attempts_reaches_the_container() -> None:
     print("PASS: config.outboxMaxAttempts reaches the container as OUTBOX_MAX_ATTEMPTS (default 20, 0 kept)")
 
 
+def check_ack_deadline_warning_lead_reaches_the_container() -> None:
+    """ACK_DEADLINE_WARNING_LEAD (ADR 0040) renders at the binary's default, and "0" survives."""
+    docs = render(None)
+    assert "ACK_DEADLINE_WARNING_LEAD" in main_configmap(docs).get("data", {}), (
+        "ACK_DEADLINE_WARNING_LEAD is not rendered into the main ConfigMap"
+    )
+    assert env_map(docs).get("ACK_DEADLINE_WARNING_LEAD") == "2h", (
+        f"ACK_DEADLINE_WARNING_LEAD = {env_map(docs).get('ACK_DEADLINE_WARNING_LEAD')!r}, want the default '2h'"
+    )
+    env = env_map(render('config:\n  ackDeadlineWarningLead: "0"\n'))
+    assert env.get("ACK_DEADLINE_WARNING_LEAD") == "0", (
+        f"config.ackDeadlineWarningLead=0 rendered {env.get('ACK_DEADLINE_WARNING_LEAD')!r}, want '0'"
+    )
+    print("PASS: config.ackDeadlineWarningLead reaches the container as ACK_DEADLINE_WARNING_LEAD (default 2h, 0 kept)")
+
+
 def check_orphan_hold_sweep_knobs_reach_the_container() -> None:
     """The orphaned-hold sweep's two knobs (ADR 0024 §5, gap OM-0020) are chart values.
 
@@ -336,6 +352,26 @@ def check_orphan_hold_sweep_knobs_reach_the_container() -> None:
         f"config.orphanHoldGrace=0 rendered {env.get('ORPHAN_HOLD_GRACE')!r}, want '0' kept"
     )
     print("PASS: orphan-hold sweep knobs are in the ConfigMap, mounted via envFrom, default on/1h, off and 0 kept")
+
+
+def check_hold_release_batch_reaches_the_container() -> None:
+    """HOLD_RELEASE_BATCH (ADR 0039) is a chart value rendered at the binary's default.
+
+    The release pass caps each pass at this many holds; the binary defaults to
+    100 (usecases.DefaultHoldReleaseBatch), so the chart renders exactly that
+    and an operator's value reaches the process.
+    """
+    docs = render(None)
+    assert "HOLD_RELEASE_BATCH" in main_configmap(docs).get("data", {}), "HOLD_RELEASE_BATCH is not rendered into the main ConfigMap"
+    env = env_map(docs)
+    assert env.get("HOLD_RELEASE_BATCH") == "100", (
+        f"HOLD_RELEASE_BATCH = {env.get('HOLD_RELEASE_BATCH')!r}, want the binary's default '100'"
+    )
+    env = env_map(render("config:\n  holdReleaseBatch: 25\n"))
+    assert env.get("HOLD_RELEASE_BATCH") == "25", (
+        f"config.holdReleaseBatch=25 rendered {env.get('HOLD_RELEASE_BATCH')!r}, want '25'"
+    )
+    print("PASS: config.holdReleaseBatch reaches the container as HOLD_RELEASE_BATCH (default 100)")
 
 
 def check_nodes_file_is_valid_json_and_wired() -> None:
@@ -452,7 +488,9 @@ def main() -> int:
     check_bad_nodes_are_refused_at_render()
     check_startup_probe_gates_boot_work()
     check_outbox_max_attempts_reaches_the_container()
+    check_ack_deadline_warning_lead_reaches_the_container()
     check_orphan_hold_sweep_knobs_reach_the_container()
+    check_hold_release_batch_reaches_the_container()
     check_default_has_no_data_files()
     check_rendered_json_is_parseable()
     check_files_are_wired_where_the_binary_looks()

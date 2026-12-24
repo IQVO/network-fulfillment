@@ -79,6 +79,10 @@ func (w *world) registerHoldSteps(sc *godog.ScenarioContext) {
 	sc.Step(`^order-management cancels held orders again$`, w.orderManagementCancelsAgain)
 	sc.Step(`^order-management answers the cancel with status (\d+)$`, w.orderManagementAnswersTheCancel)
 	sc.Step(`^the orphaned-hold sweep runs$`, w.theOrphanedHoldSweepRuns)
+	sc.Step(`^the held-order release pass runs$`, func(ctx context.Context) error {
+		_, err := w.releaseHolds.Execute(ctx)
+		return err
+	})
 	sc.Step(`^the hold of network order "([^"]*)" is open$`, w.theHoldIsOpen)
 	sc.Step(`^the hold of network order "([^"]*)" is settled as "([^"]*)"$`, w.theHoldIsSettledAs)
 	sc.Step(`^order-management was asked to cancel (\d+) times? in total$`, w.heldOrderCancelAttempts)

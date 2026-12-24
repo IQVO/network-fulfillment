@@ -301,6 +301,7 @@ func (h *mcpHarness) structured(t *testing.T, res *sdkmcp.CallToolResult) map[st
 		t.Fatalf("tool error: %+v", res)
 	}
 	m, ok := res.StructuredContent.(map[string]any)
+	m = plainJSON(m) // numbers as float64 (go-sdk 1.9)
 	if !ok {
 		t.Fatalf("no structured content: %+v", res)
 	}

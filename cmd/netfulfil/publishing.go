@@ -20,7 +20,7 @@ import (
 // in the SAME Postgres transaction as the aggregate write, and the
 // returned relay is ALWAYS non-nil for the caller to run alongside the
 // HTTP server. The store and the two topics can then never diverge.
-func wireEventPublisher(pool *pgxpool.Pool, brokers []string, logger *slog.Logger) (ports.EventPublisher, *postgres.OutboxRelay, func()) {
+func wireEventPublisher(get envFunc, pool *pgxpool.Pool, brokers []string, logger *slog.Logger) (ports.EventPublisher, *postgres.OutboxRelay, func()) {
 	integration := outboundkafka.NewPublisher(brokers, uuidLike)
 	analytics := outboundkafka.NewAnalyticsPublisher(brokers, uuidLike)
 	closeFn := func() {
@@ -39,8 +39,8 @@ func wireEventPublisher(pool *pgxpool.Pool, brokers []string, logger *slog.Logge
 	// excluded from the relay's claims and logged at ERROR, so one poison
 	// row cannot block every later row, for both topics, forever.
 	relay := postgres.NewOutboxRelay(pool, integration, logger,
-		postgres.WithInterval(durationEnv("OUTBOX_RELAY_INTERVAL", time.Second)),
-		postgres.WithMaxAttempts(outboxMaxAttempts(logger)))
+		postgres.WithInterval(durationEnv(get, "OUTBOX_RELAY_INTERVAL", time.Second)),
+		postgres.WithMaxAttempts(outboxMaxAttempts(get, logger)))
 	return outboxPublisher, relay, closeFn
 }
 

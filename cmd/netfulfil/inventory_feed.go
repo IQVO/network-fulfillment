@@ -15,9 +15,9 @@ import (
 // wireSupplyLoop builds the two workers of the supply loop (ADR 0027), the node
 // profile and the inventory feed. Each is nil unless the gateway is live and its
 // own interval does not switch it off.
-func wireSupplyLoop(logger *slog.Logger, in infra) (*profileWorker, *inventoryWorker) {
-	return wireNodeProfiles(logger, in.mode, in.gateway, in.recompute.PathCap, in.recompute.Capacity),
-		wireInventoryFeed(logger, in.mode, in.gateway, in.catalogue, in.offers)
+func wireSupplyLoop(get envFunc, logger *slog.Logger, in infra) (*profileWorker, *inventoryWorker) {
+	return wireNodeProfiles(get, logger, in.mode, in.gateway, in.recompute.PathCap, in.recompute.Capacity),
+		wireInventoryFeed(get, logger, in.mode, in.gateway, in.catalogue, in.offers)
 }
 
 // inventoryWorker is the inventory feed (ADR 0027 part 2) ready to be driven:
@@ -34,17 +34,15 @@ type inventoryWorker struct {
 // recompute pass persisted, and the product dictionary (which SKUs each site
 // lists). It feeds the sites the gateway itself converges onto nodes, the same
 // ones the node profile is declared for.
-func wireInventoryFeed(
-	logger *slog.Logger,
+func wireInventoryFeed(get envFunc, logger *slog.Logger,
 	mode retailnetwork.Mode,
 	gateway ports.NetworkGateway,
 	catalogue ports.FeedCatalogue,
-	offers ports.CapabilityOfferRepo,
-) *inventoryWorker {
+	offers ports.CapabilityOfferRepo) *inventoryWorker {
 	if mode != retailnetwork.ModeLive {
 		return nil
 	}
-	every, enabled := inventoryInterval(logger)
+	every, enabled := inventoryInterval(get, logger)
 	if !enabled {
 		logger.Warn("inventory feed disabled by NETWORK_INVENTORY_INTERVAL=0: the network keeps whatever stock it was last told, and sells against it")
 		return nil

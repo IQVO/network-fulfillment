@@ -146,7 +146,9 @@ What exists today:
   (`SUBMISSION_FAILED`); `PENDING` leaves it for the next pass.
 - **`SweepAcknowledgementDeadlines`** — every `SWEEP_INTERVAL` (default
   `1m`), publishes `AcknowledgementDeadlineAtRisk` for every order still
-  `NEW` past its deadline. It never mutates the aggregate (ADR 0001 §6).
+  `NEW` within `ACK_DEADLINE_WARNING_LEAD` (default `2h`) of, or past, its
+  deadline, with `phase` `APPROACHING` or `OVERDUE` (`0` = overdue only). It
+  never mutates the aggregate (ADR 0001 §6, ADR 0040).
 - **`RejectOverdueOrders`** — on its own ticker (same `SWEEP_INTERVAL`),
   cancels the order-management hold (recorded since the raise, so this now
   fires for a `NEW` order) and rejects every overdue `NEW` order
@@ -259,7 +261,7 @@ What exists today:
 - **Packaging** — `Dockerfile`, `web/` (a Module Federation remote, ADR
   0010) and `charts/network-fulfillment/` (API, MCP, A2A, projector, reports and
   frontend Deployments, HPA per ADR 0006). The chart's Python tests live in
-  `charts/network-fulfillment/tests/`. It is deployed to the kind cluster by
+  `charts/network-fulfillment/tests/`. It is deployed to the k3s cluster by
   `warehouse-infra`, and Kong serves it at `/api/network-fulfillment`.
 - **Inbound loop: seller shipments in, receipts out** (ADR 0028). In live mode a
   ticker (`INBOUND_INTAKE_INTERVAL`) polls the Vendor API's inbound shipments of
@@ -357,7 +359,7 @@ docs/ddd/                      ddd-crew DDD artifact pack
 
 `NETWORK_MODE=live|stub` gates every outbound call to the network.
 It defaults to `stub`, and any unrecognised value is also treated as `stub`.
-The kind cluster, `e2e-tests` and CI run in `stub` and never need a
+The k3s cluster, `e2e-tests` and CI run in `stub` and never need a
 credential. (ADR 0009 §4 removed the earlier `sandbox` tier.)
 
 The layering is enforced as an executable test, not a convention:
@@ -566,7 +568,7 @@ Chart wiring is asserted by `charts/network-fulfillment/tests/`
 `test_credential_wiring.py`, `test_data_files.py`, `test_env_parity.py`,
 `test_kong_config.py`, `test_service_selectors.py`); `helm-lint` runs
 `ct lint` in CI and `chart-tests` runs the Python tests. Deployed to the
-kind cluster by `warehouse-infra`; Kong serves it at
+k3s cluster by `warehouse-infra`; Kong serves it at
 `/api/network-fulfillment`.
 
 ### Running the MCP server in Kubernetes
@@ -578,7 +580,8 @@ and `get_acknowledgement_report` (when `REPORTS_BASE_URL` is set); the
 `network-order://network-fulfillment/{networkRef}` resource; and the
 `answer_network_demand` prompt. Read-only is enforced by a fitness test
 (`mcp_read_only_test.go`): no write tool — shipment confirmation stays REST
-only. `GET /healthz` backs the probes; there is no authentication layer in
+only. Every tool declares the AS-1 authority level `L1` in its `tools/list`
+`_meta` (`com.warehouse/authority`, ADR 0038). `GET /healthz` backs the probes; there is no authentication layer in
 front of it.
 
 ### Running the A2A agent in Kubernetes
@@ -590,7 +593,8 @@ read ports as REST and MCP, with two curated skills called as a
 `SendMessage` data part `{"skill": "<id>", "arguments": {...}}`:
 `network_demand_status` (`{networkRef}` for one order, or `{state}` /
 nothing for a list; the two are exclusive) and `advertised_availability`
-(the stored capability offers, optionally `{sku, siteId}`). Read-only
+(the stored capability offers, optionally `{sku, siteId}`), both tagged
+`authority:L1` on the Agent Card (AS-1, ADR 0038). Read-only
 because the MCP charter is: no write skill (shipment confirmation stays REST
 only). Rejections come back as in-band RFC 7807 `problem`s with the REST
 classification (404 / 400 / 500). `A2A_AGENT_URL` (an absolute http(s) URL
@@ -607,7 +611,7 @@ operator screens over this service's REST API. Standalone development:
 cd web && npm ci && npm run dev   # http://localhost:5188 (talks to :8080)
 ```
 
-Deployed to the kind cluster it is built into a static bundle and served by
+Deployed to the k3s cluster it is built into a static bundle and served by
 its own `nginx-unprivileged` pod at `/mfes/network-fulfillment/`
 (`web/Dockerfile`; Vite's `base` is `/mfes/network-fulfillment/`, which is
 how the Nginx web gateway routes it). The remote reads its API origin at
@@ -623,7 +627,7 @@ make check        # fmt-check vet build lint test  (what lefthook pre-push runs)
 make check-all    # check + coverage (90% gate) + arch-test + bdd
 make bdd          # godog/Gherkin acceptance suite (features/, ADR 0018)
 make integration  # testcontainers Postgres and Kafka
-make mutation     # gremlins on ./internal/domain/networkorder
+make mutation     # gremlins once per ./internal/domain/*/ package (CI: mutation-fast)
 make vuln         # govulncheck
 make guide-lint   # agent guides: references resolve, context budget
 ```

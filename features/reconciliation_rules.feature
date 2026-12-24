@@ -48,9 +48,10 @@ Feature: Reconciliation, documented rules
     And the domain event "NetworkOrderAcknowledged" was published 1 time for "po-1"
 
   # troubleshooting.md: "Order is ACKNOWLEDGED but the work never reached the
-  # floor": the release is the last step, after the commit, and is not retried.
+  # floor": the release is the last step, after the commit; the reconciliation
+  # does not retry it, the held-order release pass does (ADR 0039).
   @bdd
-  Scenario: A release that fails after the acknowledgement commit is not retried and the hold is never cancelled
+  Scenario: A release that fails after the acknowledgement commit is not retried by the reconciliation and the hold is never cancelled
     Given a network order "po-1" in state "SUBMITTED"
     And order-management fails to release held orders
     When the acknowledgement reconciliation runs

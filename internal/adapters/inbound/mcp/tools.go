@@ -135,12 +135,14 @@ func (d Deps) registerTools(server *mcp.Server) {
 		Name:        "get_network_order",
 		Description: "Get one network order by its network reference (the external network's own purchase-order number, e.g. po-4711). Returns both vocabularies for each line — the network's product id and the SKU this platform resolved it to — plus the current state, the acknowledgement deadline, and whether that deadline has already passed unanswered. Never carries customer PII: ship-to name/address/phone are out of scope for this context.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: readOnly},
+		Meta:        authorityL1Meta(),
 	}, d.getNetworkOrder)
 
 	addTool(server, &mcp.Tool{
 		Name:        "list_network_orders",
 		Description: "List network orders, optionally filtered by state (NEW, SUBMITTED, ACKNOWLEDGED, REJECTED, or CONFIRMED). Omit state to list every order. NEW is the unanswered working set the acknowledgement sweep acts on; SUBMITTED is an acknowledgement told to the network but not yet reconciled against its transaction status; use this to see how much demand is currently awaiting an answer, or to audit what has already been acknowledged, rejected, or confirmed shipped.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: readOnly},
+		Meta:        authorityL1Meta(),
 	}, d.listNetworkOrders)
 
 	// Curated read-only data-product tool, registered only when the
@@ -154,6 +156,7 @@ func (d Deps) registerTools(server *mcp.Server) {
 			Name:        "list_capability_offers",
 			Description: "List every currently-advertised CapabilityOffer (ADR 0001 §8): the throughput-constrained advertised quantity this context would tell the network it can ship, per SKU and site, and whether that figure is limited by physical stock (PHYSICAL) or by the process path's remaining admission capacity before its next cutoff (THROUGHPUT_CONSTRAINED).",
 			Annotations: &mcp.ToolAnnotations{ReadOnlyHint: readOnly},
+			Meta:        authorityL1Meta(),
 		}, d.listCapabilityOffers)
 	}
 }

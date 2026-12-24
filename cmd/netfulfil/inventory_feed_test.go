@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"os"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -43,7 +44,7 @@ func TestInventoryInterval(t *testing.T) {
 			}
 			logger, logs := testLogger()
 
-			got, enabled := inventoryInterval(logger)
+			got, enabled := inventoryInterval(os.Getenv, logger)
 
 			if got != tc.want || enabled != tc.enabled {
 				t.Errorf("inventoryInterval = (%v, %v), want (%v, %v)", got, enabled, tc.want, tc.enabled)
@@ -112,7 +113,7 @@ func offersOf(t *testing.T, site shared.SiteId, skus ...shared.SKU) fixedOffers 
 func TestWireInventoryFeed_StubModeNeverFeeds(t *testing.T) {
 	logger, _ := testLogger()
 	gw := &feedGateway{sites: []string{"FC-1"}}
-	if w := wireInventoryFeed(logger, retailnetwork.ModeStub, gw, listedCatalogue{"sku-a"}, fixedOffers{}); w != nil {
+	if w := wireInventoryFeed(os.Getenv, logger, retailnetwork.ModeStub, gw, listedCatalogue{"sku-a"}, fixedOffers{}); w != nil {
 		t.Fatal("a stub gateway has no network to feed")
 	}
 }
@@ -122,7 +123,7 @@ func TestWireInventoryFeed_LiveWiresTheUseCaseForTheGatewaysOwnSites(t *testing.
 	logger, _ := testLogger()
 	gw := &feedGateway{sites: []string{"FC-1", "FC-2"}}
 
-	w := wireInventoryFeed(logger, retailnetwork.ModeLive, gw, listedCatalogue{"sku-a"}, fixedOffers{})
+	w := wireInventoryFeed(os.Getenv, logger, retailnetwork.ModeLive, gw, listedCatalogue{"sku-a"}, fixedOffers{})
 
 	if w == nil {
 		t.Fatal("live mode with sites must wire the feed")
@@ -143,7 +144,7 @@ func TestWireInventoryFeed_TheIntervalComesFromItsOwnVariable(t *testing.T) {
 	t.Setenv("NETWORK_INVENTORY_INTERVAL", "90s")
 	logger, _ := testLogger()
 
-	w := wireInventoryFeed(logger, retailnetwork.ModeLive, &feedGateway{sites: []string{"FC-1"}}, listedCatalogue{}, fixedOffers{})
+	w := wireInventoryFeed(os.Getenv, logger, retailnetwork.ModeLive, &feedGateway{sites: []string{"FC-1"}}, listedCatalogue{}, fixedOffers{})
 
 	if w == nil || w.every != 90*time.Second {
 		t.Fatalf("worker = %+v, want an interval of 90s from NETWORK_INVENTORY_INTERVAL alone", w)
@@ -155,7 +156,7 @@ func TestWireInventoryFeed_ZeroDisablesItLoudly(t *testing.T) {
 	logger, logs := testLogger()
 	gw := &feedGateway{sites: []string{"FC-1"}}
 
-	if w := wireInventoryFeed(logger, retailnetwork.ModeLive, gw, listedCatalogue{}, fixedOffers{}); w != nil {
+	if w := wireInventoryFeed(os.Getenv, logger, retailnetwork.ModeLive, gw, listedCatalogue{}, fixedOffers{}); w != nil {
 		t.Fatal("NETWORK_INVENTORY_INTERVAL=0 must switch the worker off")
 	}
 	if !strings.Contains(logs.String(), "level=WARN") || !strings.Contains(logs.String(), "NETWORK_INVENTORY_INTERVAL=0") {
@@ -167,7 +168,7 @@ func TestWireInventoryFeed_AGatewayWithNoSiteFeedsNothingAndSaysSo(t *testing.T)
 	t.Setenv("NETWORK_INVENTORY_INTERVAL", "")
 	logger, logs := testLogger()
 
-	if w := wireInventoryFeed(logger, retailnetwork.ModeLive, &feedGateway{}, listedCatalogue{}, fixedOffers{}); w != nil {
+	if w := wireInventoryFeed(os.Getenv, logger, retailnetwork.ModeLive, &feedGateway{}, listedCatalogue{}, fixedOffers{}); w != nil {
 		t.Fatal("no site, nothing to feed")
 	}
 	if !strings.Contains(logs.String(), "level=WARN") {
@@ -180,7 +181,7 @@ func TestWireInventoryFeed_AGatewayThatDoesNotSayItsSitesFeedsNothing(t *testing
 	logger, logs := testLogger()
 	var gateway ports.NetworkGateway = retailnetwork.NewStubGateway(logger)
 
-	if w := wireInventoryFeed(logger, retailnetwork.ModeLive, gateway, listedCatalogue{}, fixedOffers{}); w != nil {
+	if w := wireInventoryFeed(os.Getenv, logger, retailnetwork.ModeLive, gateway, listedCatalogue{}, fixedOffers{}); w != nil {
 		t.Fatal("a gateway that does not expose its sites cannot be fed for")
 	}
 	if !strings.Contains(logs.String(), "level=WARN") {

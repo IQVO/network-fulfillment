@@ -30,17 +30,23 @@ test `TestMCPAdapterStaysReadOnly` fails if the MCP adapter calls any
 state-changing method (`Save`, `Publish`, `Execute`, ...) or sets
 `ReadOnlyHint: false` (gap fix D17).
 
+Every tool also declares its AS-1 authority level in `tools/list` `_meta`
+under `com.warehouse/authority` ([ADR 0038](/docs/adr/0038-agent-authority-levels-on-every-mcp-tool-and-a2a-skill)).
+All four are `L1` (inform: reads facts, changes nothing). The level is a
+declaration for callers and the fleet catalogue, not access control;
+`TestEveryAgentToolDeclaresAuthority` pins it.
+
 Optional inputs (`state`, `granularity`) carry `omitempty` in their Go
 struct tags, so the SDK leaves them out of the schema's `required` list and a
 call without them is accepted; `TestMCPOptionalToolInputsCarryOmitempty`
 keeps it that way (gap fix D16).
 
-| Tool | Registered when | Input | Output |
-| --- | --- | --- | --- |
-| `get_network_order` | always | `networkRef` (string, **required**): the network's own reference, e.g. `po-4711` | one network order (shape below). Unknown ref: tool error `network order not found`. Empty ref: `networkRef is required`. |
-| `list_network_orders` | always | `state` (string, optional): `NEW`, `SUBMITTED`, `ACKNOWLEDGED`, `REJECTED` or `CONFIRMED`; omit for every order | `{"networkOrders":[<network order>...]}`. Any other `state` value is a tool error (`unknown state ...`). |
-| `list_capability_offers` | always in `cmd/mcp` (the code skips it only when no offer repository is wired, which `cmd/mcp` never does) | none | `{"capabilityOffers":[{"sku","siteId","advertisedQuantity","basis","computedAt"}]}`; `basis` is `PHYSICAL` or `THROUGHPUT_CONSTRAINED`. Empty until `netfulfil` has stored its first recompute pass (the pipeline is always on). |
-| `get_acknowledgement_report` | only when `REPORTS_BASE_URL` is set | `from` (string, **required**, RFC 3339, inclusive), `to` (string, **required**, RFC 3339, exclusive), `granularity` (string, optional, only `day`) | `{"rows":[{"dayBucket","ordersReceived","ordersAcknowledged","ordersRejectedUntranslatableSku","ordersRejectedDomain","acknowledgementDeadlinesMissed","ordersRejectedSubmissionFailed","avgAcknowledgementLatencySeconds"}]}`, proxied from `GET /reports/acknowledgement`. Missing `from`/`to`: `from and to are required (RFC3339)`. A non-2xx reports response: `reports client: unexpected status <n>`. |
+| Tool | Authority | Registered when | Input | Output |
+| --- | --- | --- | --- | --- |
+| `get_network_order` | `L1` | always | `networkRef` (string, **required**): the network's own reference, e.g. `po-4711` | one network order (shape below). Unknown ref: tool error `network order not found`. Empty ref: `networkRef is required`. |
+| `list_network_orders` | `L1` | always | `state` (string, optional): `NEW`, `SUBMITTED`, `ACKNOWLEDGED`, `REJECTED` or `CONFIRMED`; omit for every order | `{"networkOrders":[<network order>...]}`. Any other `state` value is a tool error (`unknown state ...`). |
+| `list_capability_offers` | `L1` | always in `cmd/mcp` (the code skips it only when no offer repository is wired, which `cmd/mcp` never does) | none | `{"capabilityOffers":[{"sku","siteId","advertisedQuantity","basis","computedAt"}]}`; `basis` is `PHYSICAL` or `THROUGHPUT_CONSTRAINED`. Empty until `netfulfil` has stored its first recompute pass (the pipeline is always on). |
+| `get_acknowledgement_report` | `L1` | only when `REPORTS_BASE_URL` is set | `from` (string, **required**, RFC 3339, inclusive), `to` (string, **required**, RFC 3339, exclusive), `granularity` (string, optional, only `day`) | `{"rows":[{"dayBucket","ordersReceived","ordersAcknowledged","ordersRejectedUntranslatableSku","ordersRejectedDomain","acknowledgementDeadlinesMissed","ordersRejectedSubmissionFailed","avgAcknowledgementLatencySeconds"}]}`, proxied from `GET /reports/acknowledgement`. Missing `from`/`to`: `from and to are required (RFC3339)`. A non-2xx reports response: `reports client: unexpected status <n>`. |
 
 Every input schema has `additionalProperties: false`, so an unknown argument
 is rejected by the SDK.

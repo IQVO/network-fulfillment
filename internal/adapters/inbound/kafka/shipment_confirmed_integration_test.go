@@ -124,7 +124,7 @@ func TestShipmentConfirmedConsumer_RoundTripKafkaPostgres(t *testing.T) {
 	// then the fixture ShipmentConfirmed — produced TWICE, because
 	// delivery is at-least-once and the second copy must change nothing.
 	eventBytes := shipmentConfirmedFixture(t)
-	writer := &kafkago.Writer{Addr: kafkago.TCP(brokers...), Topic: topic, Balancer: &kafkago.Hash{}}
+	writer := &kafkago.Writer{RequiredAcks: kafkago.RequireOne, Addr: kafkago.TCP(brokers...), Topic: topic, Balancer: &kafkago.Hash{}}
 	t.Cleanup(func() { _ = writer.Close() })
 	msgs := []kafkago.Message{
 		{Key: []byte("load-7f3a"), Value: []byte(`{"not":"a cloudevent"}`)},

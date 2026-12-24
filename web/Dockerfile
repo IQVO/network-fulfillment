@@ -61,7 +61,7 @@ RUN rm -f package-lock.json
 RUN npm run build
 
 # --- runtime stage ---
-FROM nginxinc/nginx-unprivileged:1.31-alpine
+FROM nginxinc/nginx-unprivileged:1.31-alpine AS runtime
 # apk upgrade picks up CVE fixes published to the alpine branch since the base
 # image was last rebuilt, matching warehouse-console's runtime stage. Root is
 # only needed for this one step.

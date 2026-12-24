@@ -41,6 +41,12 @@ type NetworkOrderRepo interface {
 	// rule: the use case still asks the domain (NetworkOrder.HoldOrphaned)
 	// whether acknowledgeBy plus the grace has passed.
 	ListOpenHolds(ctx context.Context) ([]*networkorder.NetworkOrder, error)
+	// ListUnreleasedHolds returns at most limit committed orders
+	// (ACKNOWLEDGED or CONFIRMED) whose hold is recorded and has no outcome
+	// (ADR 0039): the candidates of ReleaseAcknowledgedHolds, oldest
+	// acknowledgement deadline first, ties by network ref. It is a narrowing,
+	// the use case still asks NetworkOrder.ReleasePending.
+	ListUnreleasedHolds(ctx context.Context, limit int) ([]*networkorder.NetworkOrder, error)
 	// ListPendingShipments returns at most limit orders that carry a shipment
 	// confirmation noted before their acknowledgement (ADR 0014 addendum D7):
 	// the candidates of ConfirmPendingShipments. Orders no longer SUBMITTED come

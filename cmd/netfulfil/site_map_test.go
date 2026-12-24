@@ -158,7 +158,7 @@ func TestRun_RefusesToBootOnAnInvalidSiteMap(t *testing.T) {
 	}
 	os.Stdout = w // run builds its logger on os.Stdout
 	start := time.Now()
-	code := run(context.Background())
+	code := run(context.Background(), os.Getenv)
 	os.Stdout = stdout
 	_ = w.Close()
 	logged, _ := io.ReadAll(r)
@@ -189,7 +189,7 @@ func TestWirePlanner_AppliesTheSiteMap(t *testing.T) {
 	t.Cleanup(srv.Close)
 	t.Setenv("ORDER_MANAGEMENT_URL", srv.URL)
 
-	planner := wirePlanner(telemetry.NewCircuitBreakerMetrics(), networkSiteMap{"site-1": "AUS3"}, quietLogger())
+	planner := wirePlanner(os.Getenv, telemetry.NewCircuitBreakerMetrics(), networkSiteMap{"site-1": "AUS3"}, quietLogger())
 	for _, site := range []shared.SiteId{"site-1", "WH1", "site-9"} {
 		if _, err := planner.RaiseHeldOrder(context.Background(), contract.HeldOrderRequest{
 			NetworkRef: shared.NetworkRef("po-" + string(site)), SiteId: site,

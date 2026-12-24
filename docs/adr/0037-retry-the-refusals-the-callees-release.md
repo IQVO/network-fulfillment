@@ -84,6 +84,12 @@ treated the refusals by guesses that did not follow those classes:
    saved `ACKNOWLEDGED`, and nothing records "release confirmed", so no pass retries a refused
    release (residual P7 of ADR 0024, unchanged). The classification is returned all the same;
    retrying would need a schema or an ordering change, see Open points.
+
+   > **Amended 2026-12-12 by [ADR 0039](./0039-retry-the-release-of-acknowledged-holds.md).** The
+   > release is now recorded (`RELEASED`) and retried by the `ReleaseAcknowledgedHolds` pass. For
+   > the release only, `order-not-found` and `order-not-held` are terminal; every other refusal,
+   > including `FINAL` slugs and a 4xx without a problem document, is retried on the next pass
+   > (the "an unknown refusal never loops" row below no longer applies to the release).
 6. **The tables are held against the callees' contracts.**
    - inbound-receiving: `refusal_spec_test.go` reads the byte-pinned copy of its OpenAPI
      (`contracts/pinned.json`, refreshed in this change): the `Idempotency-Key` text lists the
@@ -162,6 +168,10 @@ order-management, `POST /orders` and `POST /orders/{id}/releases` (ADR 0054). 32
   on the release (now released by order-management) therefore cannot be retried. A fix needs a
   release marker on `network_orders` (a migration) or releasing before the state change (which
   reopens ADR 0016's record-before-release choice). Residual P7 of ADR 0024 stands.
+
+  > **Resolved 2026-12-12 by [ADR 0039](./0039-retry-the-release-of-acknowledged-holds.md).**
+  > Migration `0016` adds the release marker (`RELEASED`, `hold_release_attempted_at`) and the
+  > `ReleaseAcknowledgedHolds` pass retries every committed order whose hold is still open.
 - **A FINAL refusal of the raise is retried until the deadline.** Rejecting such an order at
   once needs a rejection reason that does not exist (`RejectionReason` is a published event
   value): a contract change, not made here.

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"log/slog"
+	"os"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -49,7 +50,7 @@ func TestProfileInterval(t *testing.T) {
 			}
 			logger, logs := testLogger()
 
-			got, enabled := profileInterval(logger)
+			got, enabled := profileInterval(os.Getenv, logger)
 
 			if got != tc.want || enabled != tc.enabled {
 				t.Errorf("profileInterval = (%v, %v), want (%v, %v)", got, enabled, tc.want, tc.enabled)
@@ -93,7 +94,7 @@ var liveGatewayWithTwoSites = &profileGateway{sites: []string{"FC-1", "FC-2"}}
 
 func TestWireNodeProfiles_StubModeNeverDeclares(t *testing.T) {
 	logger, _ := testLogger()
-	if w := wireNodeProfiles(logger, retailnetwork.ModeStub, liveGatewayWithTwoSites, noSchedule{}, noCapacity{}); w != nil {
+	if w := wireNodeProfiles(os.Getenv, logger, retailnetwork.ModeStub, liveGatewayWithTwoSites, noSchedule{}, noCapacity{}); w != nil {
 		t.Fatal("a stub gateway has no network to declare to")
 	}
 }
@@ -102,7 +103,7 @@ func TestWireNodeProfiles_LiveWiresTheUseCaseForTheGatewaysOwnSitesWithItsMemory
 	t.Setenv("NETWORK_PROFILE_INTERVAL", "")
 	logger, _ := testLogger()
 
-	w := wireNodeProfiles(logger, retailnetwork.ModeLive, liveGatewayWithTwoSites, noSchedule{}, noCapacity{})
+	w := wireNodeProfiles(os.Getenv, logger, retailnetwork.ModeLive, liveGatewayWithTwoSites, noSchedule{}, noCapacity{})
 
 	if w == nil {
 		t.Fatal("live mode with sites must wire the declaration")
@@ -122,7 +123,7 @@ func TestWireNodeProfiles_ZeroDisablesItLoudly(t *testing.T) {
 	t.Setenv("NETWORK_PROFILE_INTERVAL", "0")
 	logger, logs := testLogger()
 
-	if w := wireNodeProfiles(logger, retailnetwork.ModeLive, liveGatewayWithTwoSites, noSchedule{}, noCapacity{}); w != nil {
+	if w := wireNodeProfiles(os.Getenv, logger, retailnetwork.ModeLive, liveGatewayWithTwoSites, noSchedule{}, noCapacity{}); w != nil {
 		t.Fatal("NETWORK_PROFILE_INTERVAL=0 must switch the worker off")
 	}
 	if !strings.Contains(logs.String(), "level=WARN") || !strings.Contains(logs.String(), "NETWORK_PROFILE_INTERVAL=0") {
@@ -134,7 +135,7 @@ func TestWireNodeProfiles_AGatewayWithNoSiteDeclaresNothingAndSaysSo(t *testing.
 	t.Setenv("NETWORK_PROFILE_INTERVAL", "")
 	logger, logs := testLogger()
 
-	if w := wireNodeProfiles(logger, retailnetwork.ModeLive, &profileGateway{}, noSchedule{}, noCapacity{}); w != nil {
+	if w := wireNodeProfiles(os.Getenv, logger, retailnetwork.ModeLive, &profileGateway{}, noSchedule{}, noCapacity{}); w != nil {
 		t.Fatal("no site, nothing to declare")
 	}
 	if !strings.Contains(logs.String(), "level=WARN") {
