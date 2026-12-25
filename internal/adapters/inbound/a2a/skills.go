@@ -16,6 +16,7 @@ import (
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/claudioed/network-fulfillment/internal/application/usecases"
 	"github.com/claudioed/network-fulfillment/internal/domain/networkorder"
@@ -61,19 +62,39 @@ type availabilityArgs struct {
 func answer(ctx context.Context, deps Deps, ec *a2asrv.ExecutorContext) a2a.Event {
 	req, problem := parseSkillRequest(ec)
 	if problem != nil {
+		_, span := startSkillSpan(ctx, "")
+		failSkillSpan(span, problem)
+		span.End()
 		return reply(ec, envelope{Skill: "", Problem: problem}, problem.summary())
 	}
 
-	ctx, span := otel.Tracer(tracerName).Start(ctx, "a2a.skill "+req.Skill)
+	ctx, span := startSkillSpan(ctx, req.Skill)
 	defer span.End()
-	span.SetAttributes(attribute.String("a2a.skill", req.Skill))
 
 	dto, problem := run(ctx, deps, req)
 	if problem != nil {
-		span.SetStatus(codes.Error, problem.Detail)
+		failSkillSpan(span, problem)
 		return reply(ec, envelope{Skill: req.Skill, Problem: problem}, problem.summary())
 	}
 	return reply(ec, envelope{Skill: req.Skill, Data: dto}, dto.Summary())
+}
+
+// startSkillSpan opens the span of one skill call. The skill id is chosen by
+// the caller, so anything not advertised is "unknown".
+func startSkillSpan(ctx context.Context, skill string) (context.Context, trace.Span) {
+	name := "unknown"
+	if skill == skillNetworkDemandStatus || skill == skillAdvertisedAvailability {
+		name = skill
+	}
+	return otel.Tracer(tracerName).Start(ctx, "a2a.skill "+name,
+		trace.WithAttributes(attribute.String("a2a.skill", name)))
+}
+
+// failSkillSpan records the problem's fixed title; its detail quotes what the
+// caller sent.
+func failSkillSpan(span trace.Span, p *problem) {
+	span.RecordError(errors.New(p.Title))
+	span.SetStatus(codes.Error, p.Title)
 }
 
 // run dispatches one validated request to its skill.
@@ -202,10 +223,10 @@ func (d Deps) oneOrder(ctx context.Context, ref string) (networkDemand, string, 
 	}
 	o, err := d.Orders.FindByRef(ctx, shared.NetworkRef(ref))
 	if err != nil {
-		return networkDemand{}, "", problemFromError(err)
+		return networkDemand{}, "", problemFromError(ctx, err)
 	}
 	if o == nil {
-		return networkDemand{}, "", problemFromError(usecases.ErrOrderNotFound, ref)
+		return networkDemand{}, "", problemFromError(ctx, usecases.ErrOrderNotFound, ref)
 	}
 	dto := toNetworkOrderDTO(o, d.Clock.Now())
 	summary := fmt.Sprintf("%s: %s, %d line(s)%s", dto.NetworkRef, dto.State, len(dto.Lines), overdueSuffix(dto))
@@ -233,7 +254,7 @@ func parseState(raw *string) (networkorder.State, *problem) {
 func (d Deps) listOrders(ctx context.Context, state networkorder.State) (networkDemand, string, *problem) {
 	orders, err := d.Orders.ListAll(ctx)
 	if err != nil {
-		return networkDemand{}, "", problemFromError(err)
+		return networkDemand{}, "", problemFromError(ctx, err)
 	}
 	now := d.Clock.Now()
 	out := networkDemand{Orders: make([]networkOrderDTO, 0, len(orders))}
@@ -291,7 +312,7 @@ func (d Deps) advertisedAvailability(ctx context.Context, rawArgs json.RawMessag
 	}
 	offers, err := d.Offers.ListAll(ctx)
 	if err != nil {
-		return advertisedAvailability{}, "", problemFromError(err)
+		return advertisedAvailability{}, "", problemFromError(ctx, err)
 	}
 	out := advertisedAvailability{Offers: make([]capabilityOfferDTO, 0, len(offers))}
 	for _, o := range offers {
@@ -320,7 +341,7 @@ func (d Deps) advertisedAvailability(ctx context.Context, rawArgs json.RawMessag
 // read-only agent offers, so they cannot occur here. A store failure is a 500
 // exactly as in REST, answered as a problem and never raised as a JSON-RPC
 // error. The only 503 is adapter-owned: a Deps port left unwired.
-func problemFromError(err error, ref ...string) *problem {
+func problemFromError(ctx context.Context, err error, ref ...string) *problem {
 	switch {
 	case errors.Is(err, usecases.ErrOrderNotFound):
 		r := ""
@@ -329,7 +350,7 @@ func problemFromError(err error, ref ...string) *problem {
 		}
 		return problemOrderNotFound(r)
 	default:
-		slog.Error("a2a skill failed", "error", logReplacer.Replace(err.Error()))
+		slog.ErrorContext(ctx, "a2a skill failed", "error", logReplacer.Replace(err.Error()))
 		return problemInternal()
 	}
 }

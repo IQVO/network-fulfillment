@@ -104,7 +104,7 @@ func (l *shipmentConfirmedLoop) start(ctx context.Context) {
 	go func() {
 		defer l.wg.Done()
 		if err := l.consumer.Run(ctx); err != nil && ctx.Err() == nil {
-			l.logger.Error("the shipment-confirmed consumer stopped on its own; shutting down", "err", err)
+			l.logger.ErrorContext(ctx, "the shipment-confirmed consumer stopped on its own; shutting down", "err", err)
 			l.died.Store(true)
 			if l.onDeath != nil {
 				l.onDeath()

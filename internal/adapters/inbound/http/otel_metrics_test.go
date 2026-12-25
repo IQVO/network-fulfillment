@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/prometheus/client_golang/prometheus"
 	"go.opentelemetry.io/otel"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
@@ -33,21 +34,17 @@ func durationDataPoints(rm metricdata.ResourceMetrics) []metricdata.HistogramDat
 // records http.server.request.duration with the chi route pattern as
 // http.route (via otelchi, ADR-0013 Tier 1 item 2), so those panels are not
 // silently empty again -- while the kubelet's /healthz probe (hit every few
-// seconds per pod) stays out of the histogram.
+// seconds per pod) and /readyz stay out of the histogram.
 func TestRoutes_RecordsRequestDurationByRoute(t *testing.T) {
 	reader := sdkmetric.NewManualReader()
 	prev := otel.GetMeterProvider()
 	otel.SetMeterProvider(sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader)))
 	t.Cleanup(func() { otel.SetMeterProvider(prev) })
 
-	srv := (&Server{}).Routes()
-	// /readyz on a Server without a wired Readiness answers 200 by design
-	// (see TestReadyz_ZeroValueServerAlwaysReady), so no Server dependency is
-	// touched; the request flows through the metric middleware with the chi
-	// route pattern. /healthz is the kubelet's probe and must not be recorded
-	// (but /readyz -- a far rarer call -- still is; only /healthz is excluded).
-
-	for _, path := range []string{"/readyz", "/healthz"} {
+	srv := (&Server{MetricsRegistry: prometheus.NewRegistry()}).Routes()
+	// /metrics touches no other Server dependency; the two kubelet probes must
+	// not be recorded.
+	for _, path := range []string{"/metrics", "/readyz", "/healthz"} {
 		srv.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, path, nil))
 	}
 
@@ -66,14 +63,14 @@ func TestRoutes_RecordsRequestDurationByRoute(t *testing.T) {
 			continue
 		}
 		switch v.AsString() {
-		case "/healthz":
-			t.Fatalf("/healthz probe was recorded into http.server.request.duration: %#v", dps)
-		case "/readyz":
+		case "/healthz", "/readyz":
+			t.Fatalf("a probe was recorded into http.server.request.duration: %#v", dps)
+		case "/metrics":
 			found = true
 		}
 	}
 	if !found {
-		t.Fatalf("no data point with http.route=/readyz: http.server.request.duration was not recorded for a real route")
+		t.Fatalf("no data point with http.route=/metrics: http.server.request.duration was not recorded for a real route")
 	}
 }
 
@@ -87,9 +84,9 @@ func TestRoutes_RecordsActiveRequests(t *testing.T) {
 	otel.SetMeterProvider(sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader)))
 	t.Cleanup(func() { otel.SetMeterProvider(prev) })
 
-	srv := (&Server{}).Routes()
+	srv := (&Server{MetricsRegistry: prometheus.NewRegistry()}).Routes()
 	rec := httptest.NewRecorder()
-	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
 
 	var rm metricdata.ResourceMetrics
 	if err := reader.Collect(context.Background(), &rm); err != nil {

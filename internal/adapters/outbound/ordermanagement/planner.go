@@ -15,6 +15,8 @@ import (
 	"sort"
 	"time"
 
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
+
 	"github.com/claudioed/network-fulfillment/internal/application/contract"
 	"github.com/claudioed/network-fulfillment/internal/domain/shared"
 )
@@ -31,7 +33,7 @@ type Planner struct {
 
 func NewPlanner(baseURL string, client *http.Client, opts ...PlannerOption) *Planner {
 	if client == nil {
-		client = &http.Client{Timeout: 10 * time.Second}
+		client = &http.Client{Timeout: 10 * time.Second, Transport: otelhttp.NewTransport(http.DefaultTransport)}
 	}
 	p := &Planner{BaseURL: baseURL, HTTP: client}
 	for _, opt := range opts {
@@ -119,7 +121,7 @@ func (p *Planner) RaiseHeldOrder(ctx context.Context, req contract.HeldOrderRequ
 		ReleaseOnAllocation:  false,
 		AllowPartialShipment: false,
 		RequiredShipBy:       req.RequiredShipBy,
-		FulfillmentSiteID:    p.fulfillmentSite(req.NetworkRef, req.SiteId),
+		FulfillmentSiteID:    p.fulfillmentSite(ctx, req.NetworkRef, req.SiteId),
 	}
 
 	var out orderResponse

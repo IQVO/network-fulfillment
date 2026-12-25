@@ -85,13 +85,13 @@ func (g *StubGateway) PollDemand(_ context.Context, _ time.Time) ([]contract.Inb
 // failed BEFORE reaching here (e.g. the order-management call errored)
 // is deliberately left in pending, so the next PollDemand hands it back
 // for a retry rather than losing it.
-func (g *StubGateway) SubmitAcknowledgement(_ context.Context, ref shared.NetworkRef, answer contract.Acknowledgement) error {
+func (g *StubGateway) SubmitAcknowledgement(ctx context.Context, ref shared.NetworkRef, answer contract.Acknowledgement) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.acknowledged[ref] = answer.Accepted
 	g.reasons[ref] = answer.Reason
 	g.pending = removeByRef(g.pending, ref)
-	g.logger.Info("stub network acknowledgement", "networkRef", ref, "accepted", answer.Accepted, "reason", answer.Reason)
+	g.logger.InfoContext(ctx, "stub network acknowledgement", "networkRef", ref, "accepted", answer.Accepted, "reason", answer.Reason)
 	return nil
 }
 
@@ -108,18 +108,18 @@ func removeByRef(pending []contract.InboundDemand, ref shared.NetworkRef) []cont
 	return out
 }
 
-func (g *StubGateway) SubmitShipmentConfirmation(_ context.Context, ref shared.NetworkRef, shippedAt time.Time) error {
+func (g *StubGateway) SubmitShipmentConfirmation(ctx context.Context, ref shared.NetworkRef, shippedAt time.Time) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.confirmed[ref] = true
-	g.logger.Info("stub network shipment confirmation", "networkRef", sanitizeLog(string(ref)), "shippedAt", shippedAt)
+	g.logger.InfoContext(ctx, "stub network shipment confirmation", "networkRef", sanitizeLog(string(ref)), "shippedAt", shippedAt)
 	return nil
 }
 
 // SubmitInventoryFeed sends nothing: the stub makes no external call, so a feed
 // never leaves the process (ADR 0027 part 2). It is logged for local runs to see.
-func (g *StubGateway) SubmitInventoryFeed(_ context.Context, feed contract.InventoryFeed) (contract.FeedResult, error) {
-	g.logger.Info("stub network inventory feed (nothing sent)", "siteId", feed.SiteId, "asOf", feed.AsOf,
+func (g *StubGateway) SubmitInventoryFeed(ctx context.Context, feed contract.InventoryFeed) (contract.FeedResult, error) {
+	g.logger.InfoContext(ctx, "stub network inventory feed (nothing sent)", "siteId", feed.SiteId, "asOf", feed.AsOf,
 		"lines", len(feed.Lines), "complete", feed.Complete, "part", feed.Part, "of", feed.Parts)
 	return contract.FeedResult{Outcome: contract.FeedUnchanged}, nil
 }
@@ -127,11 +127,11 @@ func (g *StubGateway) SubmitInventoryFeed(_ context.Context, feed contract.Inven
 // DeclareNodeProfile records the profile (for tests and local runs to assert on)
 // and sends nothing: the stub makes no external call, so a declaration never
 // leaves the process and has no revision (ADR 0027).
-func (g *StubGateway) DeclareNodeProfile(_ context.Context, profile contract.NodeProfile) (contract.ProfileResult, error) {
+func (g *StubGateway) DeclareNodeProfile(ctx context.Context, profile contract.NodeProfile) (contract.ProfileResult, error) {
 	g.mu.Lock()
 	g.profiles[profile.SiteId] = profile
 	g.mu.Unlock()
-	g.logger.Info("stub network node profile declaration (nothing sent)", "siteId", profile.SiteId,
+	g.logger.InfoContext(ctx, "stub network node profile declaration (nothing sent)", "siteId", profile.SiteId,
 		"cutoffs", len(profile.Cutoffs), "handlingTime", profile.HandlingTime, "throughputPerDay", profile.ThroughputPerDay)
 	return contract.ProfileResult{Outcome: contract.ProfileUnchanged}, nil
 }
@@ -225,13 +225,13 @@ func (g *StubGateway) PollInboundShipments(_ context.Context, site shared.SiteId
 }
 
 // SubmitInboundReceipt records the receipt, once per shipment.
-func (g *StubGateway) SubmitInboundReceipt(_ context.Context, r contract.InboundReceipt) error {
+func (g *StubGateway) SubmitInboundReceipt(ctx context.Context, r contract.InboundReceipt) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if _, done := g.receipts[r.ShipmentRef]; !done {
 		g.receipts[r.ShipmentRef] = r
 	}
-	g.logger.Info("stub network inbound receipt", "shipment", r.ShipmentRef, "cartons", len(r.Cartons))
+	g.logger.InfoContext(ctx, "stub network inbound receipt", "shipment", r.ShipmentRef, "cartons", len(r.Cartons))
 	return nil
 }
 

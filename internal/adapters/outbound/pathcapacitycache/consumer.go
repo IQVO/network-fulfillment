@@ -29,6 +29,8 @@ import (
 	kafkago "github.com/segmentio/kafka-go"
 
 	"github.com/claudioed/network-fulfillment/internal/adapters/kafka/cloudevents"
+	"github.com/claudioed/network-fulfillment/internal/adapters/kafka/consumespan"
+	"github.com/claudioed/network-fulfillment/internal/adapters/safeerr"
 )
 
 // Topic is wes-work-planning's publish topic.
@@ -232,12 +234,14 @@ func (c *Consumer) Run(ctx context.Context) error {
 			}
 			return err
 		}
-		if err := c.handle(msg); err != nil {
+		spanCtx, err := consumespan.Process(ctx, "github.com/claudioed/network-fulfillment/internal/adapters/outbound/pathcapacitycache", msg, c.Ready(),
+			func(context.Context) error { return c.handle(msg) })
+		if err != nil {
 			if errors.Is(err, cloudevents.ErrNotCloudEvent) {
-				c.Logger.WarnContext(ctx, "skipping non-CloudEvents message",
+				c.Logger.WarnContext(spanCtx, "skipping non-CloudEvents message",
 					"topic", msg.Topic, "offset", msg.Offset, "error", sanitizeErr(err))
 			} else {
-				c.Logger.ErrorContext(ctx, "path capacity cache message handling failed",
+				c.Logger.ErrorContext(spanCtx, "path capacity cache message handling failed",
 					"topic", msg.Topic, "offset", msg.Offset, "error", sanitizeErr(err))
 			}
 		}
@@ -269,12 +273,12 @@ func (c *Consumer) handle(msg kafkago.Message) error {
 		return nil
 	}
 	var d capacityData
-	if err := e.DataAs(&d); err != nil {
+	if err := safeerr.Data(e, &d); err != nil {
 		return fmt.Errorf("pathcapacitycache: decode %s: %w", e.Type(), err)
 	}
 	cutoffAt, err := time.Parse(time.RFC3339, d.CutoffAt)
 	if err != nil {
-		return fmt.Errorf("pathcapacitycache: malformed cutoff_at %q: %w", d.CutoffAt, err)
+		return errors.New("pathcapacitycache: malformed cutoff_at: not RFC3339")
 	}
 	c.mu.Lock()
 	c.cache[capacityKey{pathID: d.PathId, cutoffAt: cutoffAt.UTC()}] = capacityValue{units: d.RemainingUnits, known: d.Known}

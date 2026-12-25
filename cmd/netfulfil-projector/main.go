@@ -169,14 +169,13 @@ func setupTelemetry(ctx context.Context, logger *slog.Logger) (func(), error) {
 		flushCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		if err := shutdown(flushCtx); err != nil {
-			logger.Warn("telemetry flush failed on shutdown", "error", err)
+			logger.WarnContext(ctx, "telemetry flush failed on shutdown", "error", err)
 		}
 	}, nil
 }
 
 // newLogger builds a JSON slog logger at the given level. The analytics
-// processes log structured JSON but do not wire OTel, so this is a plain
-// handler.
+// processes log structured JSON, stamped with trace_id/span_id.
 func newLogger(level string) *slog.Logger {
 	var lvl slog.Level
 	switch strings.ToLower(level) {
@@ -189,7 +188,7 @@ func newLogger(level string) *slog.Logger {
 	default:
 		lvl = slog.LevelInfo
 	}
-	return slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: lvl}))
+	return slog.New(telemetry.WithTraceContext(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: lvl})))
 }
 
 func getenv(key, fallback string) string {

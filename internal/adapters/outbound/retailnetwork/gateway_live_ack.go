@@ -33,7 +33,7 @@ func (g *LiveGateway) SubmitAcknowledgement(ctx context.Context, ref shared.Netw
 		return err
 	}
 	if !send {
-		g.logger.Info("retail-network: no acknowledgement written, the window is closed and the network expires the order itself", "networkRef", ref)
+		g.logger.InfoContext(ctx, "retail-network: no acknowledgement written, the window is closed and the network expires the order itself", "networkRef", ref)
 		return nil
 	}
 	po, err := g.orderFor(ctx, ref)

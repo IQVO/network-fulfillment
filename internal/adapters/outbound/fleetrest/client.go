@@ -20,6 +20,7 @@ import (
 
 	"github.com/cenkalti/backoff/v4"
 	gobreaker "github.com/sony/gobreaker/v2"
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 
 	"github.com/claudioed/network-fulfillment/internal/resilience"
 )
@@ -82,7 +83,7 @@ func New(cfg Config) (*Client, error) {
 		if tr, ok := transport.(*http.Transport); ok {
 			transport = tr.Clone() // a bulkhead of its own
 		}
-		c.hc = &http.Client{Transport: transport}
+		c.hc = &http.Client{Transport: otelhttp.NewTransport(transport)}
 	}
 	if c.callTimeout <= 0 {
 		c.callTimeout = defaultCallTimeout

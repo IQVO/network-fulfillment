@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/claudioed/network-fulfillment/internal/adapters/safeerr"
 	"github.com/claudioed/network-fulfillment/internal/application/contract"
 	"github.com/claudioed/network-fulfillment/internal/application/ports"
 	"github.com/claudioed/network-fulfillment/internal/domain/networkorder"
@@ -126,7 +127,7 @@ func (p *Poller) pollOnce(ctx context.Context) {
 		// the watermark is untouched so nothing is skipped. Logged at
 		// ERROR because a sustained failure is an SLA breach in the
 		// making, not a transient to be swallowed.
-		p.logger.Error("poll demand failed", "err", err, "since", since)
+		p.logger.ErrorContext(ctx, "poll demand failed", "err", safeerr.Describe(err), "since", since)
 		return
 	}
 	if len(demands) == 0 {
@@ -140,7 +141,7 @@ func (p *Poller) pollOnce(ctx context.Context) {
 		// start work it cannot finish. The remaining demand is re-fetched
 		// on the next boot, because the watermark does not advance.
 		if ctx.Err() != nil {
-			p.logger.Warn("poll pass abandoned mid-batch", "networkRef", d.NetworkRef)
+			p.logger.WarnContext(ctx, "poll pass abandoned mid-batch", "networkRef", d.NetworkRef)
 			return
 		}
 		if _, err := p.receiver.Execute(ctx, d); err != nil {
@@ -148,8 +149,8 @@ func (p *Poller) pollOnce(ctx context.Context) {
 			// demand with their own clocks running, and refusing to
 			// process them because an unrelated order failed turns one
 			// problem into a batch-wide outage.
-			p.logger.Error("receive network demand failed",
-				"networkRef", d.NetworkRef, "err", err)
+			p.logger.ErrorContext(ctx, "receive network demand failed",
+				"networkRef", d.NetworkRef, "err", safeerr.Describe(err))
 			failures++
 			continue
 		}
@@ -165,7 +166,7 @@ func (p *Poller) pollOnce(ctx context.Context) {
 		// Watermark deliberately NOT advanced: re-fetch and retry next
 		// pass. Idempotency on networkRef makes the already-succeeded
 		// orders in this batch a no-op.
-		p.logger.Warn("poll pass had failures; watermark not advanced",
+		p.logger.WarnContext(ctx, "poll pass had failures; watermark not advanced",
 			"failures", failures, "of", len(demands), "since", since)
 		return
 	}

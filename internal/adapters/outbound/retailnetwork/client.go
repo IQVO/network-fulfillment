@@ -15,6 +15,7 @@ import (
 
 	"github.com/cenkalti/backoff/v4"
 	gobreaker "github.com/sony/gobreaker/v2"
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 
 	"github.com/claudioed/network-fulfillment/internal/resilience"
 )
@@ -99,7 +100,7 @@ func newAPIClient(cfg clientConfig) (*apiClient, error) {
 		if tr, ok := transport.(*http.Transport); ok {
 			transport = tr.Clone()
 		}
-		c.hc = &http.Client{Transport: transport}
+		c.hc = &http.Client{Transport: otelhttp.NewTransport(transport)}
 	}
 	if c.logger == nil {
 		c.logger = slog.Default()
@@ -248,7 +249,7 @@ func (c *apiClient) do(ctx context.Context, rq request) (*apiResponse, error) {
 		if attempt == c.maxAttempts {
 			break
 		}
-		c.logger.Warn("retail-network call will be retried", "op", rq.op, "attempt", attempt, "wait", wait, "err", lastErr)
+		c.logger.WarnContext(ctx, "retail-network call will be retried", "op", rq.op, "attempt", attempt, "wait", wait, "err", lastErr)
 		if err := c.sleep(ctx, wait); err != nil {
 			return nil, err
 		}

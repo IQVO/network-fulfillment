@@ -32,14 +32,14 @@ func retryWithDelay(ctx context.Context, logger *slog.Logger, what string, base 
 	for attempt := 1; attempt <= bootRetries; attempt++ {
 		if err = op(); err == nil {
 			if attempt > 1 {
-				logger.Info("succeeded after retry", "op", what, "attempt", attempt)
+				logger.InfoContext(ctx, "succeeded after retry", "op", what, "attempt", attempt)
 			}
 			return nil
 		}
 		if attempt == bootRetries {
 			break
 		}
-		logger.Warn("retrying", "op", what, "attempt", attempt, "in", delay, "err", err)
+		logger.WarnContext(ctx, "retrying", "op", what, "attempt", attempt, "in", delay, "err", err)
 		select {
 		case <-ctx.Done():
 			return fmt.Errorf("%s: %w", what, ctx.Err())

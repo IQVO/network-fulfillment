@@ -140,7 +140,7 @@ func (g *LiveGateway) reconcileProfile(ctx context.Context, nodeID string, p con
 	if err != nil {
 		if sentNow {
 			// The write is accepted and its id is stored: the next tick reads it.
-			g.logger.Warn("retail-network: could not read the outcome of a profile declaration yet; the next tick will",
+			g.logger.WarnContext(ctx, "retail-network: could not read the outcome of a profile declaration yet; the next tick will",
 				"site", p.SiteId, "revision", st.Revision, "err", err)
 			return contract.ProfileResult{Outcome: contract.ProfileDeclared, Revision: st.Revision}, nil
 		}
@@ -200,7 +200,7 @@ func (g *LiveGateway) afterFailure(ctx context.Context, nodeID string, p contrac
 	failed := contract.ProfileResult{Outcome: contract.ProfileFailed, Revision: st.Revision, Errors: row.Errors}
 	switch classifyProfileFailure(row) {
 	case failureStale:
-		g.logger.Warn("retail-network: the network already holds a profile revision at or above ours (stale); reading its revision to continue above it",
+		g.logger.WarnContext(ctx, "retail-network: the network already holds a profile revision at or above ours (stale); reading its revision to continue above it",
 			"site", p.SiteId, "revision", st.Revision, "errors", row.Errors)
 		if !mayRecover {
 			return failed, nil

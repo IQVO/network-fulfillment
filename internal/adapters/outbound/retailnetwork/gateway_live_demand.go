@@ -46,7 +46,7 @@ func (g *LiveGateway) demandFrom(ctx context.Context, po purchaseOrderDTO) (cont
 		return contract.InboundDemand{}, false, err
 	}
 	if !known {
-		g.logger.Warn("retail-network: purchase order skipped, its node is not mapped to any of our sites",
+		g.logger.WarnContext(ctx, "retail-network: purchase order skipped, its node is not mapped to any of our sites",
 			"nodeId", po.NodeID, "poNumber", po.PoNumber)
 		return contract.InboundDemand{}, false, nil
 	}

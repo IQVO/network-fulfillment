@@ -4,12 +4,7 @@
 // internal/adapters/inbound/mcp uses (server.go, tools.go, report_tool.go,
 // resources.go, prompts.go), adapted to this repo's domain.
 //
-// Unlike facility-layout, network-fulfillment has no per-tool-call OTel
-// tracing wrapper: this adapter's process (cmd/mcp) does call
-// telemetry.Setup and wire otelchi HTTP RED metrics on its chi router
-// (ADR 0020), but those instrument the HTTP transport layer, not
-// individual MCP tool invocations — there is no tracing span per tool
-// call here, unlike facility-layout's addTool.
+// Every tool call has its own span (traceToolCalls, ADR 0041).
 package mcp
 
 import (
@@ -32,6 +27,8 @@ func NewServer(deps Deps) *mcp.Server {
 			Instructions: "Read-only access to network-fulfillment: demand received from the external retail network and the answer this context gave it. Get one order by its network reference, list orders (optionally filtered by state), or read the Network Order Acknowledgement & Translation analytics report. Start with the answer_network_demand prompt.",
 		},
 	)
+
+	server.AddReceivingMiddleware(traceToolCalls)
 
 	deps.registerTools(server)
 	deps.registerResources(server)

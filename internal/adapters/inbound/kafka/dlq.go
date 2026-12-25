@@ -11,6 +11,8 @@ import (
 	kafkago "github.com/segmentio/kafka-go"
 
 	"github.com/claudioed/network-fulfillment/internal/adapters/kafka/cloudevents"
+	"github.com/claudioed/network-fulfillment/internal/adapters/kafka/consumespan"
+	"github.com/claudioed/network-fulfillment/internal/adapters/kafka/producespan"
 )
 
 // Dead-letter header keys carried on every DLQ'd message: where it came
@@ -67,10 +69,20 @@ func handleWithDeadLetter(
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	logger.Warn(name+": sending the message to the dead-letter topic",
+	consumespan.Fail(ctx, err)
+	logger.WarnContext(ctx, name+": sending the message to the dead-letter topic",
 		"topic", msg.Topic, "partition", msg.Partition, "offset", msg.Offset, "error", sanitizeErr(err))
 	if dlqErr := dlq(ctx, msg, err); dlqErr != nil {
 		return fmt.Errorf("%s: publish to dead-letter topic: %w", name, dlqErr)
 	}
 	return reader.CommitMessages(ctx, msg)
+}
+
+// writeDeadLetter publishes msg to w under one producer span, child of the
+// failed consume span, whose context replaces the message's traceparent.
+func writeDeadLetter(ctx context.Context, w *kafkago.Writer, msg kafkago.Message) error {
+	ctx, span := producespan.Start(ctx, w.Topic, &msg.Headers)
+	err := w.WriteMessages(ctx, msg)
+	producespan.End(span, err)
+	return err
 }

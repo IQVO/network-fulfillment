@@ -1,6 +1,10 @@
 package kafka
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/claudioed/network-fulfillment/internal/adapters/safeerr"
+)
 
 // Event-derived values (CloudEvent ids and types, payload fields such as
 // load_id/order_id, decode and use-case errors) are external input: strip CR
@@ -14,8 +18,5 @@ func sanitizeLog(s string) string {
 
 // sanitizeErr is sanitizeLog for an error's text ("" for a nil error).
 func sanitizeErr(err error) string {
-	if err == nil {
-		return ""
-	}
-	return sanitizeLog(err.Error())
+	return safeerr.Describe(err)
 }

@@ -33,7 +33,7 @@ func (g *LiveGateway) learnFromFailure(ctx context.Context, site string, row Sub
 	for _, e := range errs {
 		switch e.Code {
 		case errFeedAlreadyApplied:
-			g.logger.Info("retail-network: the network already held this inventory feed; counted as applied", "site", site, "subject", row.Subject)
+			g.logger.InfoContext(ctx, "retail-network: the network already held this inventory feed; counted as applied", "site", site, "subject", row.Subject)
 		case errListingNotOnNode:
 			onlyApplied = false
 			if err := g.rejectListingOf(ctx, site, row, e); err != nil {
@@ -53,11 +53,11 @@ var lineIndexPattern = regexp.MustCompile(`lines\[(\d+)\]`)
 func (g *LiveGateway) rejectListingOf(ctx context.Context, site string, row Submission, e submissionErrorDTO) error {
 	listing, ok := listingAtPath(row.Body, e.Path)
 	if !ok {
-		g.logger.Error("retail-network: the network refused a listing as not on the node but the error names no line of the feed; nothing can be left out",
+		g.logger.ErrorContext(ctx, "retail-network: the network refused a listing as not on the node but the error names no line of the feed; nothing can be left out",
 			"site", site, "subject", row.Subject, "path", e.Path, "message", e.Message)
 		return nil
 	}
-	g.logger.Error("retail-network: the network refused a listing as not on the node; it is left out of the next inventory feeds",
+	g.logger.ErrorContext(ctx, "retail-network: the network refused a listing as not on the node; it is left out of the next inventory feeds",
 		"site", site, "listing", listing, "path", e.Path, "message", e.Message)
 	return g.store.RejectListing(ctx, site, RejectedListing{ListingID: listing, Reason: e.Message, RejectedAt: g.client.now().UTC()})
 }

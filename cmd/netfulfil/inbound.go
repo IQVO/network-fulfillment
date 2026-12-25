@@ -192,7 +192,7 @@ func (l *inboundLoop) start(ctx context.Context) {
 	go func() {
 		defer l.wg.Done()
 		if err := l.consumer.Run(ctx); err != nil && ctx.Err() == nil {
-			l.logger.Error("the receipt consumer stopped on its own; shutting down", "err", err)
+			l.logger.ErrorContext(ctx, "the receipt consumer stopped on its own; shutting down", "err", err)
 			l.died.Store(true)
 			if l.onDeath != nil {
 				l.onDeath()
@@ -218,10 +218,10 @@ func (l *inboundLoop) tick(ctx context.Context) {
 	l.tickReturn(ctx)
 	res, err := l.intake.Execute(ctx)
 	if err != nil && ctx.Err() == nil {
-		l.logger.Error("inbound intake pass failed", "err", err)
+		l.logger.ErrorContext(ctx, "inbound intake pass failed", "err", err)
 	}
 	if res.New > 0 || res.Registered > 0 || res.Retrying > 0 || res.Rejected > 0 {
-		l.logger.Info("inbound shipments processed", "polled", res.Polled, "new", res.New,
+		l.logger.InfoContext(ctx, "inbound shipments processed", "polled", res.Polled, "new", res.New,
 			"registered", res.Registered, "retrying", res.Retrying, "rejected", res.Rejected)
 	}
 }
@@ -229,10 +229,10 @@ func (l *inboundLoop) tick(ctx context.Context) {
 func (l *inboundLoop) tickReturn(ctx context.Context) {
 	res, err := l.returns.Execute(ctx)
 	if err != nil && ctx.Err() == nil {
-		l.logger.Error("inbound receipt return pass failed", "err", err)
+		l.logger.ErrorContext(ctx, "inbound receipt return pass failed", "err", err)
 	}
 	if res.Sent > 0 || res.Retrying > 0 || res.Rejected > 0 {
-		l.logger.Info("inbound receipts processed", "sent", res.Sent, "retrying", res.Retrying, "rejected", res.Rejected)
+		l.logger.InfoContext(ctx, "inbound receipts processed", "sent", res.Sent, "retrying", res.Retrying, "rejected", res.Rejected)
 	}
 }
 

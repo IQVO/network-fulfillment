@@ -46,7 +46,7 @@ func wireCapabilityOffer(get envFunc, ctx context.Context,
 		return nil, nil, nil, func() {}, err
 	}
 
-	logger.Info("capability offer repository wired", "backend", "postgres")
+	logger.InfoContext(ctx, "capability offer repository wired", "backend", "postgres")
 	offers := postgres.NewCapabilityOfferRepo(pool)
 	recompute := &usecases.RecomputeCapabilityOffers{
 		Translation: translation,
@@ -133,7 +133,7 @@ func runCacheConsumer(ctx context.Context, logger *slog.Logger, stoppedMsg strin
 		err := run(ctx)
 		askedToStop := ctx.Err() != nil && (err == nil || errors.Is(err, context.Canceled))
 		if !askedToStop {
-			logger.Error(stoppedMsg, "err", err)
+			logger.ErrorContext(ctx, stoppedMsg, "err", err)
 		}
 	}()
 	return done
@@ -142,7 +142,7 @@ func runCacheConsumer(ctx context.Context, logger *slog.Logger, stoppedMsg strin
 // waitCachesReady blocks until both caches report ready (bounded by their
 // WaitReadyTimeouts), closing them on failure.
 func waitCachesReady(ctx context.Context, logger *slog.Logger, pathCap *processpathcache.Consumer, capacity *pathcapacitycache.Consumer) error {
-	logger.Info("waiting for capability-offer caches to replay their initial history before accepting traffic")
+	logger.InfoContext(ctx, "waiting for capability-offer caches to replay their initial history before accepting traffic")
 	waitCtx, cancel := context.WithTimeout(ctx, processpathcache.WaitReadyTimeout+pathcapacitycache.WaitReadyTimeout)
 	defer cancel()
 	if err := pathCap.WaitReady(waitCtx); err != nil {
@@ -153,7 +153,7 @@ func waitCachesReady(ctx context.Context, logger *slog.Logger, pathCap *processp
 		closeCaches(pathCap, capacity)
 		return fmt.Errorf("path capacity cache did not become ready within %s: %w", pathcapacitycache.WaitReadyTimeout, err)
 	}
-	logger.Info("capability-offer caches are ready")
+	logger.InfoContext(ctx, "capability-offer caches are ready")
 	return nil
 }
 
@@ -190,10 +190,10 @@ func runRecompute(get envFunc, ctx context.Context, recompute *usecases.Recomput
 		case <-ticker.C:
 			res, err := recompute.Execute(ctx)
 			if err != nil {
-				logger.Error("capability offer recompute failed", "err", err)
+				logger.ErrorContext(ctx, "capability offer recompute failed", "err", err)
 				continue
 			}
-			logger.Info("capability offer recompute completed",
+			logger.InfoContext(ctx, "capability offer recompute completed",
 				"examined", res.Examined, "throughput_constrained", res.ThroughputConstrained)
 		}
 	}

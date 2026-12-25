@@ -115,7 +115,7 @@ func (g *LiveGateway) SubmitInventoryFeed(ctx context.Context, feed contract.Inv
 		return contract.FeedResult{}, err
 	}
 	if len(plan.lines) == 0 {
-		g.logger.Warn("retail-network: every line of the inventory feed is held back; nothing is sent",
+		g.logger.WarnContext(ctx, "retail-network: every line of the inventory feed is held back; nothing is sent",
 			"site", site, "heldBack", plan.dropped)
 		return contract.FeedResult{Outcome: contract.FeedSkippedNoListings, Dropped: plan.dropped}, nil
 	}
@@ -188,7 +188,7 @@ func (g *LiveGateway) planWire(ctx context.Context, feed contract.InventoryFeed)
 	for _, l := range feed.Lines {
 		listing, ok := g.listings.ListingFor(feed.SiteId, l.SKU)
 		if !ok {
-			g.logger.Warn("retail-network: a SKU of the inventory feed has no listing at the site any more; it is left out and the feed is not complete",
+			g.logger.WarnContext(ctx, "retail-network: a SKU of the inventory feed has no listing at the site any more; it is left out and the feed is not complete",
 				"site", site, "sku", l.SKU)
 			plan.full = false
 			continue
@@ -236,7 +236,7 @@ func (g *LiveGateway) sendFeed(ctx context.Context, nodeID string, feed contract
 	sentNow := row.TransactionID == ""
 	row, err = g.send(ctx, row, "submitInventory", pathInventory)
 	if errors.Is(err, ErrWriteRefused) {
-		g.logger.Error("retail-network: the network refused an inventory feed", "site", site, "asOf", feed.AsOf, "errors", err.Error())
+		g.logger.ErrorContext(ctx, "retail-network: the network refused an inventory feed", "site", site, "asOf", feed.AsOf, "errors", err.Error())
 		return contract.FeedResult{Outcome: contract.FeedFailed, Dropped: plan.dropped, Errors: err.Error()}, nil
 	}
 	if err != nil {
@@ -247,7 +247,7 @@ func (g *LiveGateway) sendFeed(ctx context.Context, nodeID string, feed contract
 	switch {
 	case err != nil:
 		// The write is accepted and its id is stored: the next pass reads it.
-		g.logger.Warn("retail-network: could not read the outcome of an inventory feed yet; the next pass will", "site", site, "err", err)
+		g.logger.WarnContext(ctx, "retail-network: could not read the outcome of an inventory feed yet; the next pass will", "site", site, "err", err)
 		res.Outcome = contract.FeedSent
 	case settled.Status == StatusSuccess:
 		res.Outcome = contract.FeedConfirmed
@@ -275,7 +275,7 @@ func (g *LiveGateway) settleLastFeed(ctx context.Context, site string, st Invent
 	}
 	if row.TransactionID != "" {
 		if _, err := g.readFeedTransaction(ctx, site, row); err != nil {
-			g.logger.Warn("retail-network: could not read the outcome of an inventory feed yet; the next pass will", "site", site, "err", err)
+			g.logger.WarnContext(ctx, "retail-network: could not read the outcome of an inventory feed yet; the next pass will", "site", site, "err", err)
 		}
 	}
 	row, ok, err = g.store.Submission(ctx, KindInventory, st.Subject)
@@ -306,7 +306,7 @@ func (g *LiveGateway) readFeedTransaction(ctx context.Context, site string, row 
 			return row, g.store.RecordOutcome(ctx, row.Kind, row.Subject, StatusSuccess, "")
 		}
 		row.Status, row.Errors = StatusFailure, joinErrors(tx.Errors)
-		g.logger.Error("retail-network: the network failed an inventory feed", "site", site, "subject", row.Subject, "errors", row.Errors)
+		g.logger.ErrorContext(ctx, "retail-network: the network failed an inventory feed", "site", site, "subject", row.Subject, "errors", row.Errors)
 		return row, g.store.RecordOutcome(ctx, row.Kind, row.Subject, StatusFailure, row.Errors)
 	}
 	return row, nil

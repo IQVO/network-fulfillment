@@ -94,7 +94,7 @@ func runDeclareProfiles(ctx context.Context, w *profileWorker, logger *slog.Logg
 		res := w.declare.Execute(ctx)
 		declared, confirmed := res.Outcomes[contract.ProfileDeclared], res.Outcomes[contract.ProfileConfirmed]
 		if declared > 0 || confirmed > 0 {
-			logger.Info("node profile declared", "declared", declared, "confirmed", confirmed)
+			logger.InfoContext(ctx, "node profile declared", "declared", declared, "confirmed", confirmed)
 		}
 	}
 	pass()
