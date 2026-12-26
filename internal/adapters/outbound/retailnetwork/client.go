@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/claudioed/network-fulfillment/internal/application/errdesc"
+
 	"github.com/cenkalti/backoff/v4"
 	gobreaker "github.com/sony/gobreaker/v2"
 
@@ -248,7 +250,7 @@ func (c *apiClient) do(ctx context.Context, rq request) (*apiResponse, error) {
 		if attempt == c.maxAttempts {
 			break
 		}
-		c.logger.WarnContext(ctx, "retail-network call will be retried", "op", rq.op, "attempt", attempt, "wait", wait, "err", lastErr)
+		c.logger.WarnContext(ctx, "retail-network call will be retried", "op", rq.op, "attempt", attempt, "wait", wait, "err", errdesc.Log(lastErr))
 		if err := c.sleep(ctx, wait); err != nil {
 			return nil, err
 		}

@@ -7,6 +7,8 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/claudioed/network-fulfillment/internal/application/errdesc"
+
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/claudioed/network-fulfillment/internal/adapters/outbound/inventoryclient"
@@ -133,7 +135,7 @@ func runCacheConsumer(ctx context.Context, logger *slog.Logger, stoppedMsg strin
 		err := run(ctx)
 		askedToStop := ctx.Err() != nil && (err == nil || errors.Is(err, context.Canceled))
 		if !askedToStop {
-			logger.ErrorContext(ctx, stoppedMsg, "err", err)
+			logger.ErrorContext(ctx, stoppedMsg, "err", errdesc.Log(err))
 		}
 	}()
 	return done
@@ -190,7 +192,7 @@ func runRecompute(get envFunc, ctx context.Context, recompute *usecases.Recomput
 		case <-ticker.C:
 			res, err := recompute.Execute(ctx)
 			if err != nil {
-				logger.ErrorContext(ctx, "capability offer recompute failed", "err", err)
+				logger.ErrorContext(ctx, "capability offer recompute failed", "err", errdesc.Log(err))
 				continue
 			}
 			logger.InfoContext(ctx, "capability offer recompute completed",

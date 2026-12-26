@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/claudioed/network-fulfillment/internal/application/errdesc"
+
 	"github.com/claudioed/network-fulfillment/internal/application/contract"
 	"github.com/claudioed/network-fulfillment/internal/application/ports"
 	"github.com/claudioed/network-fulfillment/internal/domain/shared"
@@ -141,7 +143,7 @@ func (g *LiveGateway) reconcileProfile(ctx context.Context, nodeID string, p con
 		if sentNow {
 			// The write is accepted and its id is stored: the next tick reads it.
 			g.logger.WarnContext(ctx, "retail-network: could not read the outcome of a profile declaration yet; the next tick will",
-				"site", p.SiteId, "revision", st.Revision, "err", err)
+				"site", p.SiteId, "revision", st.Revision, "err", errdesc.Log(err))
 			return contract.ProfileResult{Outcome: contract.ProfileDeclared, Revision: st.Revision}, nil
 		}
 		return contract.ProfileResult{}, err
@@ -201,7 +203,7 @@ func (g *LiveGateway) afterFailure(ctx context.Context, nodeID string, p contrac
 	switch classifyProfileFailure(row) {
 	case failureStale:
 		g.logger.WarnContext(ctx, "retail-network: the network already holds a profile revision at or above ours (stale); reading its revision to continue above it",
-			"site", p.SiteId, "revision", st.Revision, "errors", row.Errors)
+			"site", p.SiteId, "revision", st.Revision, "errors", loggableErrors(row.Errors))
 		if !mayRecover {
 			return failed, nil
 		}
@@ -234,11 +236,11 @@ func (g *LiveGateway) logProfileFailure(site string, revision int, networkErrors
 	}
 	if observedNow {
 		g.logger.Error("retail-network: the network failed a node profile declaration",
-			"site", site, "revision", revision, "errors", networkErrors)
+			"site", site, "revision", revision, "errors", loggableErrors(networkErrors))
 		return
 	}
 	g.logger.Warn("retail-network: the node profile declaration stays failed until the profile changes or a retry succeeds",
-		"site", site, "revision", revision, "errors", networkErrors)
+		"site", site, "revision", revision, "errors", loggableErrors(networkErrors))
 }
 
 // recoverStale re-reads the node's current revision from the network and declares

@@ -31,6 +31,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/claudioed/network-fulfillment/internal/application/errdesc"
+
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -44,7 +46,7 @@ import (
 
 func main() {
 	if err := run(); err != nil {
-		slog.Error("mcp server exited with error", "error", err)
+		slog.Error("mcp server exited with error", "error", errdesc.Log(err))
 		os.Exit(1)
 	}
 }
@@ -68,7 +70,7 @@ func run() error {
 		flushCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		if err := shutdownTelemetry(flushCtx); err != nil {
-			logger.Warn("telemetry flush failed on shutdown", "error", err)
+			logger.Warn("telemetry flush failed on shutdown", "error", errdesc.Log(err))
 		}
 	}()
 
@@ -121,7 +123,7 @@ func run() error {
 	go func() {
 		logger.Info("mcp server listening (Streamable HTTP)", "addr", mcpAddr)
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			logger.Error("mcp server failed", "error", err)
+			logger.Error("mcp server failed", "error", errdesc.Log(err))
 		}
 	}()
 

@@ -14,7 +14,8 @@ import (
 	"time"
 
 	ce "github.com/cloudevents/sdk-go/v2/event"
-	"github.com/jackc/pgx/v5/pgconn"
+
+	"github.com/claudioed/network-fulfillment/internal/application/errdesc"
 )
 
 // Data is e.DataAs(dst) with an error that names only the kind, field and
@@ -47,31 +48,8 @@ func Envelope(err error) string {
 	return "malformed envelope"
 }
 
-// Describe is err's text for a log line or a span: values quoted by a decode
-// or database error are replaced by a description, and CR/LF are removed. It
-// is "" for a nil error.
-func Describe(err error) string {
-	if err == nil {
-		return ""
-	}
-	text := err.Error()
-	var (
-		pgErr    *pgconn.PgError
-		parseErr *time.ParseError
-		typeErr  *json.UnmarshalTypeError
-	)
-	if errors.As(err, &pgErr) {
-		text = strings.ReplaceAll(text, pgErr.Error(), "database error (SQLSTATE "+pgErr.Code+")")
-	}
-	if errors.As(err, &parseErr) {
-		text = strings.ReplaceAll(text, parseErr.Error(), "invalid timestamp")
-	}
-	if errors.As(err, &typeErr) {
-		reason, _ := decodeReason(typeErr)
-		text = strings.ReplaceAll(text, typeErr.Error(), reason)
-	}
-	return strings.NewReplacer("\r", "", "\n", "").Replace(text)
-}
+// Describe is err's text for a log line or a span: see errdesc.Log.
+func Describe(err error) string { return errdesc.Log(err) }
 
 // decodeReason describes a JSON or timestamp decode error; ok is false for any
 // other error, including nil.

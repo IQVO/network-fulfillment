@@ -11,6 +11,8 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/claudioed/network-fulfillment/internal/application/errdesc"
+
 	"github.com/a2aproject/a2a-go/v2/a2a"
 	"github.com/a2aproject/a2a-go/v2/a2asrv"
 	"go.opentelemetry.io/otel"
@@ -350,7 +352,7 @@ func problemFromError(ctx context.Context, err error, ref ...string) *problem {
 		}
 		return problemOrderNotFound(r)
 	default:
-		slog.ErrorContext(ctx, "a2a skill failed", "error", logReplacer.Replace(err.Error()))
+		slog.ErrorContext(ctx, "a2a skill failed", "error", errdesc.Log(err))
 		return problemInternal()
 	}
 }

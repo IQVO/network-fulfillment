@@ -22,6 +22,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/claudioed/network-fulfillment/internal/application/errdesc"
+
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	inboundhttp "github.com/claudioed/network-fulfillment/internal/adapters/inbound/http"
@@ -73,7 +75,7 @@ func run(ctx context.Context, get envFunc) int {
 	// dial, so a missing variable fails the boot immediately.
 	cfg, err := loadBootConfig(get)
 	if err != nil {
-		logger.ErrorContext(ctx, "invalid configuration", "error", err)
+		logger.ErrorContext(ctx, "invalid configuration", "error", errdesc.Log(err))
 		return 1
 	}
 
@@ -89,7 +91,7 @@ func run(ctx context.Context, get envFunc) int {
 		closeCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		if err := otelClose(closeCtx); err != nil {
-			logger.ErrorContext(ctx, "telemetry flush failed", "error", err)
+			logger.ErrorContext(ctx, "telemetry flush failed", "error", errdesc.Log(err))
 		}
 	}()
 
@@ -153,7 +155,7 @@ func run(ctx context.Context, get envFunc) int {
 	// The inbound loop (ADR 0028): live mode only, stopped before the pool closes.
 	loop, stopLoop, err := startInboundLoop(get, ctx, stop, cfg, in, circuitBreakerMetrics, logger)
 	if err != nil {
-		logger.ErrorContext(ctx, "cannot wire the inbound loop", "err", err)
+		logger.ErrorContext(ctx, "cannot wire the inbound loop", "err", errdesc.Log(err))
 		return 1
 	}
 	defer loop.stop(stopLoop, inboundLoopStopBudget)
@@ -202,7 +204,7 @@ func setupTelemetry(get envFunc, serviceName string, logger *slog.Logger) (close
 	otelClose, err := telemetry.Setup(otelCtx, serviceName,
 		envOr(get, "SERVICE_VERSION", "dev"), envOr(get, "OTEL_EXPORTER_OTLP_ENDPOINT", telemetry.DefaultOTLPEndpoint))
 	if err != nil {
-		logger.Error("telemetry setup failed", "error", err)
+		logger.Error("telemetry setup failed", "error", errdesc.Log(err))
 		return nil, false
 	}
 	return otelClose, true
@@ -221,13 +223,13 @@ func bootInfra(get envFunc, ctx context.Context, logger *slog.Logger, cfg bootCo
 	// before the database is dialled so a malformed one fails the boot at once.
 	nodes, err := loadNetworkNodes(logger, cfg.network)
 	if err != nil {
-		logger.ErrorContext(ctx, "cannot load network node definitions", "err", err)
+		logger.ErrorContext(ctx, "cannot load network node definitions", "err", errdesc.Log(err))
 		return infra{}, nil, false
 	}
 
 	dictionary, err := loadProductTranslation(get, logger)
 	if err != nil {
-		logger.ErrorContext(ctx, "cannot load product translation", "err", err)
+		logger.ErrorContext(ctx, "cannot load product translation", "err", errdesc.Log(err))
 		return infra{}, nil, false
 	}
 	in.translation, in.catalogue = dictionary, dictionary
@@ -237,7 +239,7 @@ func bootInfra(get envFunc, ctx context.Context, logger *slog.Logger, cfg bootCo
 		// A database that cannot be reached fails the boot: there is no
 		// in-memory fallback that would look healthy while forgetting
 		// every acknowledgement deadline it owes on the next restart.
-		logger.ErrorContext(ctx, "cannot wire order repository", "err", err)
+		logger.ErrorContext(ctx, "cannot wire order repository", "err", errdesc.Log(err))
 		return infra{}, nil, false
 	}
 	in.orders, in.pool = orders, pool
@@ -247,7 +249,7 @@ func bootInfra(get envFunc, ctx context.Context, logger *slog.Logger, cfg bootCo
 	// (ADR 0026 Decision 4; ADR 0025: live mode never runs without it).
 	gateway, err := wireGateway(get, logger, cfg.network, nodes, dictionary, pool, breaker)
 	if err != nil {
-		logger.ErrorContext(ctx, "cannot wire network gateway", "mode", cfg.network.mode, "err", err)
+		logger.ErrorContext(ctx, "cannot wire network gateway", "mode", cfg.network.mode, "err", errdesc.Log(err))
 		closeOrders()
 		return infra{}, nil, false
 	}
@@ -260,7 +262,7 @@ func bootInfra(get envFunc, ctx context.Context, logger *slog.Logger, cfg bootCo
 	// so the alternative would be a write endpoint that exists only for
 	// testing and has no production counterpart. It refuses a live gateway.
 	if err := seedStubDemand(get, gateway, logger); err != nil {
-		logger.ErrorContext(ctx, "cannot load stub demand", "err", err)
+		logger.ErrorContext(ctx, "cannot load stub demand", "err", errdesc.Log(err))
 		closeOrders()
 		return infra{}, nil, false
 	}
@@ -273,7 +275,7 @@ func bootInfra(get envFunc, ctx context.Context, logger *slog.Logger, cfg bootCo
 	// pool/reader).
 	offers, recompute, capDone, closeCapabilityOffer, err := wireCapabilityOffer(get, ctx, pool, cfg.kafkaBrokers, in.translation, logger)
 	if err != nil {
-		logger.ErrorContext(ctx, "cannot wire capability offer pipeline", "err", err)
+		logger.ErrorContext(ctx, "cannot wire capability offer pipeline", "err", errdesc.Log(err))
 		return infra{}, nil, false
 	}
 	in.offers, in.recompute, in.capDone = offers, recompute, capDone
