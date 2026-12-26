@@ -13,6 +13,7 @@ import (
 	"github.com/claudioed/network-fulfillment/internal/adapters/kafka/cloudevents"
 	"github.com/claudioed/network-fulfillment/internal/adapters/kafka/consumespan"
 	"github.com/claudioed/network-fulfillment/internal/adapters/kafka/producespan"
+	"github.com/claudioed/network-fulfillment/internal/adapters/safeerr"
 )
 
 // Dead-letter header keys carried on every DLQ'd message: where it came
@@ -31,7 +32,7 @@ func deadLetterMessage(msg kafkago.Message, sourceTopic string, cause error, fai
 	headers := append([]kafkago.Header{}, msg.Headers...)
 	headers = append(headers,
 		kafkago.Header{Key: dlqHeaderSourceTopic, Value: []byte(sourceTopic)},
-		kafkago.Header{Key: dlqHeaderError, Value: []byte(cause.Error())},
+		kafkago.Header{Key: dlqHeaderError, Value: []byte(safeerr.Describe(cause))},
 		kafkago.Header{Key: dlqHeaderFailedAt, Value: []byte(failedAt.UTC().Format(time.RFC3339))},
 	)
 	return kafkago.Message{Key: msg.Key, Value: msg.Value, Headers: headers}
