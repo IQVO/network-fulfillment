@@ -66,6 +66,11 @@ func (e *APIError) Error() string {
 	return fmt.Sprintf("retail-network: %s: %d %s: %s", e.Op, e.Status, e.Type, e.Detail)
 }
 
+// LogSafe is Error without the network's free-text detail.
+func (e *APIError) LogSafe() string {
+	return fmt.Sprintf("retail-network: %s: %d %s", e.Op, e.Status, e.Type)
+}
+
 // Problem returns the slug of err when it is an *APIError, or "".
 func Problem(err error) string {
 	var api *APIError

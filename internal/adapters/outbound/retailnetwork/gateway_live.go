@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/claudioed/network-fulfillment/internal/application/errdesc"
+
 	"github.com/claudioed/network-fulfillment/internal/application/ports"
 	"github.com/claudioed/network-fulfillment/internal/resilience"
 )
@@ -108,7 +110,7 @@ func (g *LiveGateway) convergeNodes(ctx context.Context) {
 	}
 	nodes, err := g.client.listNodes(ctx)
 	if err != nil {
-		g.logger.WarnContext(ctx, "retail-network: listing the vendor's nodes failed; node convergence skipped this tick", "err", err)
+		g.logger.WarnContext(ctx, "retail-network: listing the vendor's nodes failed; node convergence skipped this tick", "err", errdesc.Log(err))
 		return
 	}
 	listed := make(map[string]string, len(nodes))
@@ -117,7 +119,7 @@ func (g *LiveGateway) convergeNodes(ctx context.Context) {
 	}
 	for _, site := range g.sites {
 		if err := g.convergeSite(ctx, site, listed); err != nil {
-			g.logger.WarnContext(ctx, "retail-network: node convergence incomplete; the next tick retries", "site", site, "err", err)
+			g.logger.WarnContext(ctx, "retail-network: node convergence incomplete; the next tick retries", "site", site, "err", errdesc.Log(err))
 		}
 	}
 }
@@ -209,7 +211,7 @@ func (g *LiveGateway) send(ctx context.Context, row Submission, op string, path 
 // node profile is a PUT).
 func (g *LiveGateway) sendWith(ctx context.Context, row Submission, method, op string, path []string) (Submission, error) {
 	if row.Status == StatusFailure && row.TransactionID == "" {
-		return row, fmt.Errorf("%w earlier: %s", ErrWriteRefused, row.Errors)
+		return row, errdesc.Quoting(fmt.Errorf("%w earlier: %s", ErrWriteRefused, row.Errors), row.Errors, loggableErrors(row.Errors))
 	}
 	if row.TransactionID != "" || row.Status.Terminal() {
 		return row, nil

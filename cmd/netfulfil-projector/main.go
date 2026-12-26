@@ -37,6 +37,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/claudioed/network-fulfillment/internal/application/errdesc"
+
 	inboundkafka "github.com/claudioed/network-fulfillment/internal/adapters/inbound/kafka"
 	"github.com/claudioed/network-fulfillment/internal/adapters/outbound/analyticsstore"
 	outboundkafka "github.com/claudioed/network-fulfillment/internal/adapters/outbound/kafka"
@@ -55,7 +57,7 @@ var errConsumerStopped = errors.New("analytics consumer stopped on its own")
 
 func main() {
 	if err := run(); err != nil {
-		slog.Error("netfulfil-projector exited with error", "error", err)
+		slog.Error("netfulfil-projector exited with error", "error", errdesc.Log(err))
 		os.Exit(1)
 	}
 }
@@ -108,7 +110,7 @@ func run() error {
 	go func() {
 		logger.Info("projector admin server listening", "addr", adminAddr)
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			logger.Error("projector admin server failed", "error", err)
+			logger.Error("projector admin server failed", "error", errdesc.Log(err))
 		}
 	}()
 
@@ -118,7 +120,7 @@ func run() error {
 		logger.Info("analytics consumer starting", "topic", outboundkafka.AnalyticsTopic, "group", group, "brokers", kafkaBrokers)
 		err := consumer.Run(consumerCtx)
 		if err != nil {
-			logger.Error("analytics consumer stopped", "error", err)
+			logger.Error("analytics consumer stopped", "error", errdesc.Log(err))
 		}
 		consumerErr <- err
 	}()
@@ -169,7 +171,7 @@ func setupTelemetry(ctx context.Context, logger *slog.Logger) (func(), error) {
 		flushCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		if err := shutdown(flushCtx); err != nil {
-			logger.WarnContext(ctx, "telemetry flush failed on shutdown", "error", err)
+			logger.WarnContext(ctx, "telemetry flush failed on shutdown", "error", errdesc.Log(err))
 		}
 	}, nil
 }

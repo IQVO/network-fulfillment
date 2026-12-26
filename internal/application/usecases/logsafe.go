@@ -2,6 +2,8 @@ package usecases
 
 import (
 	"strings"
+
+	"github.com/claudioed/network-fulfillment/internal/application/errdesc"
 )
 
 // Event-derived values (CloudEvent ids, types, subjects, payload fields such as
@@ -16,8 +18,5 @@ func sanitizeLog(s string) string {
 
 // sanitizeErr is sanitizeLog for an error's text ("" for a nil error).
 func sanitizeErr(err error) string {
-	if err == nil {
-		return ""
-	}
-	return sanitizeLog(err.Error())
+	return errdesc.Log(err)
 }

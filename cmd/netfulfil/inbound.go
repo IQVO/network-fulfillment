@@ -14,6 +14,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/claudioed/network-fulfillment/internal/application/errdesc"
+
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	inboundkafka "github.com/claudioed/network-fulfillment/internal/adapters/inbound/kafka"
@@ -192,7 +194,7 @@ func (l *inboundLoop) start(ctx context.Context) {
 	go func() {
 		defer l.wg.Done()
 		if err := l.consumer.Run(ctx); err != nil && ctx.Err() == nil {
-			l.logger.ErrorContext(ctx, "the receipt consumer stopped on its own; shutting down", "err", err)
+			l.logger.ErrorContext(ctx, "the receipt consumer stopped on its own; shutting down", "err", errdesc.Log(err))
 			l.died.Store(true)
 			if l.onDeath != nil {
 				l.onDeath()
@@ -218,7 +220,7 @@ func (l *inboundLoop) tick(ctx context.Context) {
 	l.tickReturn(ctx)
 	res, err := l.intake.Execute(ctx)
 	if err != nil && ctx.Err() == nil {
-		l.logger.ErrorContext(ctx, "inbound intake pass failed", "err", err)
+		l.logger.ErrorContext(ctx, "inbound intake pass failed", "err", errdesc.Log(err))
 	}
 	if res.New > 0 || res.Registered > 0 || res.Retrying > 0 || res.Rejected > 0 {
 		l.logger.InfoContext(ctx, "inbound shipments processed", "polled", res.Polled, "new", res.New,
@@ -229,7 +231,7 @@ func (l *inboundLoop) tick(ctx context.Context) {
 func (l *inboundLoop) tickReturn(ctx context.Context) {
 	res, err := l.returns.Execute(ctx)
 	if err != nil && ctx.Err() == nil {
-		l.logger.ErrorContext(ctx, "inbound receipt return pass failed", "err", err)
+		l.logger.ErrorContext(ctx, "inbound receipt return pass failed", "err", errdesc.Log(err))
 	}
 	if res.Sent > 0 || res.Retrying > 0 || res.Rejected > 0 {
 		l.logger.InfoContext(ctx, "inbound receipts processed", "sent", res.Sent, "retrying", res.Retrying, "rejected", res.Rejected)
@@ -251,7 +253,7 @@ func (l *inboundLoop) stop(cancel context.CancelFunc, wait time.Duration) {
 		l.logger.Warn("the inbound loop did not stop before the shutdown deadline")
 	}
 	if err := l.consumer.Close(); err != nil {
-		l.logger.Warn("closing the receipt consumer failed", "err", err)
+		l.logger.Warn("closing the receipt consumer failed", "err", errdesc.Log(err))
 	}
 }
 

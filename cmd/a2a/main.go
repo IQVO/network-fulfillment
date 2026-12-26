@@ -31,6 +31,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/claudioed/network-fulfillment/internal/application/errdesc"
+
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	inbounda2a "github.com/claudioed/network-fulfillment/internal/adapters/inbound/a2a"
@@ -42,7 +44,7 @@ import (
 
 func main() {
 	if err := run(); err != nil {
-		slog.Error("a2a agent exited with error", "error", err)
+		slog.Error("a2a agent exited with error", "error", errdesc.Log(err))
 		os.Exit(1)
 	}
 }
@@ -73,7 +75,7 @@ func run() error {
 		flushCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		if err := shutdownTelemetry(flushCtx); err != nil {
-			logger.Warn("telemetry flush failed on shutdown", "error", err)
+			logger.Warn("telemetry flush failed on shutdown", "error", errdesc.Log(err))
 		}
 	}()
 
@@ -112,7 +114,7 @@ func run() error {
 	go func() {
 		logger.Info("a2a agent listening (JSON-RPC)", "addr", cfg.addr, "agent_url", cfg.agentURL)
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			logger.Error("a2a agent failed", "error", err)
+			logger.Error("a2a agent failed", "error", errdesc.Log(err))
 		}
 	}()
 

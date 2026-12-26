@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"net/http"
 
+	"github.com/claudioed/network-fulfillment/internal/application/errdesc"
+
 	"github.com/claudioed/network-fulfillment/internal/adapters/outbound/fleetrest"
 	"github.com/claudioed/network-fulfillment/internal/adapters/outbound/replayclass"
 	"github.com/claudioed/network-fulfillment/internal/application/contract"
@@ -117,7 +119,7 @@ func (c *Client) RegisterAsn(ctx context.Context, asn contract.AsnRegistration) 
 		}
 		return &contract.AsnRefusedError{Problem: slug, Detail: detail, Retryable: asnRefusals.Retryable(slug)}
 	}
-	return fmt.Errorf("inbound-receiving: POST /asns: %d %s: %s", resp.Status, slug, detail)
+	return errdesc.Quoting(fmt.Errorf("inbound-receiving: POST /asns: %d %s: %s", resp.Status, slug, detail), detail, "(detail withheld)")
 }
 
 // isRefusalStatus is the set of statuses a refusal of POST /asns can carry.

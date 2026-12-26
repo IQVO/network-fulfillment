@@ -11,6 +11,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/claudioed/network-fulfillment/internal/application/errdesc"
+
 	inboundhttp "github.com/claudioed/network-fulfillment/internal/adapters/inbound/http"
 	"github.com/claudioed/network-fulfillment/internal/adapters/inbound/poller"
 	outboundkafka "github.com/claudioed/network-fulfillment/internal/adapters/outbound/kafka"
@@ -166,7 +168,7 @@ func startRelay(ctx context.Context, logger *slog.Logger, relay *postgres.Outbox
 		logger.InfoContext(ctx, "outbox relay running", "topic", outboundkafka.Topic, "analytics_topic", outboundkafka.AnalyticsTopic,
 			"max_attempts", relay.MaxAttempts())
 		if err := relay.Run(ctx); err != nil && !errors.Is(err, context.Canceled) {
-			logger.ErrorContext(ctx, "outbox relay stopped", "err", err)
+			logger.ErrorContext(ctx, "outbox relay stopped", "err", errdesc.Log(err))
 		}
 	}()
 	return relayDone
@@ -177,7 +179,7 @@ func startHTTP(logger *slog.Logger, srv *http.Server) {
 	go func() {
 		logger.Info("listening", "addr", srv.Addr)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			logger.Error("server failed", "err", err)
+			logger.Error("server failed", "err", errdesc.Log(err))
 			os.Exit(1)
 		}
 	}()

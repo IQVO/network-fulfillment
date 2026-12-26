@@ -5,6 +5,8 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/claudioed/network-fulfillment/internal/application/errdesc"
+
 	"github.com/claudioed/network-fulfillment/internal/application/usecases"
 )
 
@@ -25,7 +27,7 @@ func runSweep(get envFunc, ctx context.Context, sweep *usecases.SweepAcknowledge
 		case <-ticker.C:
 			res, err := sweep.Execute(ctx)
 			if err != nil {
-				logger.ErrorContext(ctx, "acknowledgement sweep failed", "err", err)
+				logger.ErrorContext(ctx, "acknowledgement sweep failed", "err", errdesc.Log(err))
 				continue
 			}
 			logSweepResult(logger, res)
@@ -50,7 +52,7 @@ func runRejectOverdue(get envFunc, ctx context.Context, rejectOverdue *usecases.
 		case <-ticker.C:
 			res, err := rejectOverdue.Execute(ctx)
 			if err != nil {
-				logger.ErrorContext(ctx, "overdue-order rejection failed", "err", err)
+				logger.ErrorContext(ctx, "overdue-order rejection failed", "err", errdesc.Log(err))
 				continue
 			}
 			if res.Rejected > 0 {
@@ -74,7 +76,7 @@ func runSweepOrphanedHolds(get envFunc, ctx context.Context, sweep *usecases.Swe
 		case <-ticker.C:
 			res, err := sweep.Execute(ctx)
 			if err != nil {
-				logger.ErrorContext(ctx, "orphaned-hold sweep failed", "err", err)
+				logger.ErrorContext(ctx, "orphaned-hold sweep failed", "err", errdesc.Log(err))
 				continue
 			}
 			if res.Cancelled > 0 || res.AlreadyReleased > 0 || res.Failed > 0 {
@@ -100,7 +102,7 @@ func runReconcile(get envFunc, ctx context.Context, reconcile *usecases.Reconcil
 		case <-ticker.C:
 			res, err := reconcile.Execute(ctx)
 			if err != nil {
-				logger.ErrorContext(ctx, "submitted-order reconciliation failed", "err", err)
+				logger.ErrorContext(ctx, "submitted-order reconciliation failed", "err", errdesc.Log(err))
 				continue
 			}
 			if res.Confirmed > 0 || res.Failed > 0 {
@@ -125,7 +127,7 @@ func runReleaseHolds(get envFunc, ctx context.Context, releaseHolds *usecases.Re
 		case <-ticker.C:
 			res, err := releaseHolds.Execute(ctx)
 			if err != nil {
-				logger.ErrorContext(ctx, "held-order release pass failed", "err", err)
+				logger.ErrorContext(ctx, "held-order release pass failed", "err", errdesc.Log(err))
 				continue
 			}
 			if res.Released > 0 || res.Failed > 0 || res.Terminal > 0 {
@@ -150,7 +152,7 @@ func runConfirmPending(get envFunc, ctx context.Context, confirmPending *usecase
 		case <-ticker.C:
 			res, err := confirmPending.Execute(ctx)
 			if err != nil {
-				logger.ErrorContext(ctx, "pending shipment confirmation failed", "err", err)
+				logger.ErrorContext(ctx, "pending shipment confirmation failed", "err", errdesc.Log(err))
 				continue
 			}
 			if res.Confirmed > 0 || res.Dropped > 0 || res.Failed > 0 {

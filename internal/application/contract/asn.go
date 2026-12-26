@@ -72,6 +72,11 @@ func (e *AsnRefusedError) Error() string {
 	return fmt.Sprintf("inbound-receiving refused the ASN: %s: %s", e.Problem, e.Detail)
 }
 
+// LogSafe is Error without inbound-receiving's free-text detail.
+func (e *AsnRefusedError) LogSafe() string {
+	return "inbound-receiving refused the ASN: " + e.Problem
+}
+
 // InboundRecord is the local record of a polled shipment.
 type InboundRecord struct {
 	Shipment  InboundShipment

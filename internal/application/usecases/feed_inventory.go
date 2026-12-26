@@ -6,6 +6,8 @@ import (
 	"log/slog"
 	"sync"
 
+	"github.com/claudioed/network-fulfillment/internal/application/errdesc"
+
 	"github.com/claudioed/network-fulfillment/internal/application/contract"
 	"github.com/claudioed/network-fulfillment/internal/application/ports"
 	"github.com/claudioed/network-fulfillment/internal/domain/capabilityoffer"
@@ -53,7 +55,7 @@ func (u *FeedInventory) Execute(ctx context.Context) FeedReport {
 	rep := FeedReport{Outcomes: map[contract.FeedOutcome]int{}}
 	offers, err := u.Offers.ListAll(ctx)
 	if err != nil {
-		u.log(ctx, slog.LevelError, "inventory feed: the persisted offers could not be read; the next pass retries", "", "err", err)
+		u.log(ctx, slog.LevelError, "inventory feed: the persisted offers could not be read; the next pass retries", "", "err", errdesc.Log(err))
 		rep.Outcomes[contract.FeedFailed] += len(u.Sites)
 		return rep
 	}
@@ -75,7 +77,7 @@ func (u *FeedInventory) feedSite(ctx context.Context, site shared.SiteId, offers
 	}
 	listed, err := u.Catalogue.ListedSKUs(ctx, site)
 	if err != nil {
-		u.log(ctx, slog.LevelError, "inventory feed: the product dictionary could not be read; the next pass retries", site, "err", err)
+		u.log(ctx, slog.LevelError, "inventory feed: the product dictionary could not be read; the next pass retries", site, "err", errdesc.Log(err))
 		return []contract.FeedOutcome{contract.FeedFailed}
 	}
 	plan := planInventoryFeeds(site, listed, offers)
@@ -106,7 +108,7 @@ func (u *FeedInventory) send(ctx context.Context, site shared.SiteId, feed contr
 		return contract.FeedSkippedNoNode
 	case err != nil:
 		u.log(ctx, slog.LevelError, "inventory feed: the feed could not be sent; the next pass retries", site,
-			"part", feed.Part, "of", feed.Parts, "err", err)
+			"part", feed.Part, "of", feed.Parts, "err", errdesc.Log(err))
 		return contract.FeedFailed
 	}
 	u.log(ctx, slog.LevelDebug, "inventory feed: pass handled", site, "outcome", res.Outcome,

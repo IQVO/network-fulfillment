@@ -6,6 +6,8 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/claudioed/network-fulfillment/internal/application/errdesc"
+
 	"github.com/claudioed/network-fulfillment/internal/application/contract"
 	"github.com/claudioed/network-fulfillment/internal/application/ports"
 	"github.com/claudioed/network-fulfillment/internal/domain/shared"
@@ -74,7 +76,7 @@ func (u *DeclareNodeProfiles) declareSite(ctx context.Context, site shared.SiteI
 		u.log(ctx, slog.LevelInfo, "node profile: the site has no node on the network yet; declared once it has one", site)
 		return contract.ProfileResult{Outcome: contract.ProfileSkippedNoNode}
 	case err != nil:
-		u.log(ctx, slog.LevelError, "node profile: the declaration could not be made; the next pass retries", site, "err", err)
+		u.log(ctx, slog.LevelError, "node profile: the declaration could not be made; the next pass retries", site, "err", errdesc.Log(err))
 		return contract.ProfileResult{Outcome: contract.ProfileFailed}
 	}
 	return res
@@ -137,7 +139,7 @@ func (u *DeclareNodeProfiles) lastCeilings(ctx context.Context, site shared.Site
 	}
 	prev, found, err := u.History.LastDeclared(ctx, site)
 	if err != nil {
-		u.log(ctx, slog.LevelError, "node profile: what was last declared could not be read; the next pass retries", site, "err", err)
+		u.log(ctx, slog.LevelError, "node profile: what was last declared could not be read; the next pass retries", site, "err", errdesc.Log(err))
 		return nil, false
 	}
 	if found {
