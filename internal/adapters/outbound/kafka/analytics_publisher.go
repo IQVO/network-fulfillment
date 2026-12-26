@@ -27,11 +27,7 @@ const AnalyticsTopic = "warehouse.network-fulfillment.analytics"
 // them to, or via the transactional outbox (both encoders feeding the
 // same OutboxPublisher) when DATABASE_URL is configured.
 //
-// Consistent with the ADR-0009-equivalent integration publisher, this
-// adapter is trace-free: the analytics processes now call
-// telemetry.Setup for Go-runtime/HTTP-RED metrics (ADR 0020), but no
-// Kafka producer span is opened here and no trace headers are
-// injected.
+// Send opens one producer span per message (ADR 0041).
 type AnalyticsPublisher struct {
 	Writer Writer
 	NewId  func() string
@@ -96,7 +92,7 @@ func (p *AnalyticsPublisher) Send(ctx context.Context, encoded ...Encoded) error
 	for i, enc := range encoded {
 		msgs[i] = kafkago.Message{Topic: enc.Topic, Key: enc.Key, Value: enc.Value, Headers: enc.Headers}
 	}
-	return p.Writer.WriteMessages(ctx, msgs...)
+	return writeTraced(ctx, p.Writer, msgs)
 }
 
 // Close releases the underlying Kafka writer.

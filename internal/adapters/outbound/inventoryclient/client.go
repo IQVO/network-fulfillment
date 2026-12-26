@@ -34,6 +34,8 @@ import (
 	"net/url"
 	"time"
 
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
+
 	"github.com/claudioed/network-fulfillment/internal/domain/shared"
 )
 
@@ -45,7 +47,7 @@ type Client struct {
 
 func NewClient(baseURL string, client *http.Client) *Client {
 	if client == nil {
-		client = &http.Client{Timeout: 10 * time.Second}
+		client = &http.Client{Timeout: 10 * time.Second, Transport: otelhttp.NewTransport(http.DefaultTransport)}
 	}
 	return &Client{BaseURL: baseURL, HTTP: client}
 }

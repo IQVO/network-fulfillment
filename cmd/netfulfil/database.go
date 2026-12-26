@@ -49,7 +49,7 @@ func wireOrders(get envFunc, ctx context.Context, logger *slog.Logger, databaseU
 		return nil, nil, nil, err
 	}
 
-	logger.Info("order repository wired", "backend", "postgres")
+	logger.InfoContext(ctx, "order repository wired", "backend", "postgres")
 	return postgres.NewNetworkOrderRepo(pool), pool, pool.Close, nil
 }
 

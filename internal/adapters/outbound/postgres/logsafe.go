@@ -2,6 +2,8 @@ package postgres
 
 import (
 	"strings"
+
+	"github.com/claudioed/network-fulfillment/internal/adapters/safeerr"
 )
 
 // Event-derived values (CloudEvent ids, types, subjects, payload fields, decode
@@ -15,8 +17,5 @@ func sanitizeLog(s string) string {
 
 // sanitizeErr is sanitizeLog for an error's text ("" for a nil error).
 func sanitizeErr(err error) string {
-	if err == nil {
-		return ""
-	}
-	return sanitizeLog(err.Error())
+	return safeerr.Describe(err)
 }

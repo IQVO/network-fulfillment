@@ -1,7 +1,7 @@
 package processpathcache
 
 import (
-	"strings"
+	"github.com/claudioed/network-fulfillment/internal/adapters/safeerr"
 )
 
 // Event-derived values (CloudEvent types, payload fields, decode errors) are
@@ -10,8 +10,5 @@ import (
 
 // sanitizeErr is the CR/LF strip for an error's text ("" for a nil error).
 func sanitizeErr(err error) string {
-	if err == nil {
-		return ""
-	}
-	return strings.ReplaceAll(strings.ReplaceAll(err.Error(), "\r", ""), "\n", "")
+	return safeerr.Describe(err)
 }

@@ -5,6 +5,8 @@ import (
 	"errors"
 	"log/slog"
 
+	"github.com/claudioed/network-fulfillment/internal/application/errdesc"
+
 	"github.com/claudioed/network-fulfillment/internal/application/contract"
 	"github.com/claudioed/network-fulfillment/internal/application/ports"
 	"github.com/claudioed/network-fulfillment/internal/domain/networkorder"
@@ -56,16 +58,16 @@ func (r holdReleaser) releaseOnce(ctx context.Context, ref shared.NetworkRef, lo
 	}
 	if errors.Is(err, contract.ErrHeldOrderNotFound) {
 		r.logger().ErrorContext(ctx, "held order release refused: order-management does not know the order; recorded, never retried",
-			"networkRef", string(ref), "localOrderId", string(local), "err", err)
+			"networkRef", string(ref), "localOrderId", string(local), "err", errdesc.Log(err))
 		return r.settle(ctx, ref, networkorder.HoldCancelled, contract.HoldReleaseTerminal)
 	}
 	if errors.Is(err, contract.ErrHeldOrderNotHeld) {
 		r.logger().ErrorContext(ctx, "held order release refused: the order was not held at intake; recorded, never retried",
-			"networkRef", string(ref), "localOrderId", string(local), "err", err)
+			"networkRef", string(ref), "localOrderId", string(local), "err", errdesc.Log(err))
 		return r.settle(ctx, ref, networkorder.HoldAlreadyReleased, contract.HoldReleaseTerminal)
 	}
 	r.logger().WarnContext(ctx, "held order release failed; the release pass retries it",
-		"networkRef", string(ref), "localOrderId", string(local), "err", err)
+		"networkRef", string(ref), "localOrderId", string(local), "err", errdesc.Log(err))
 	r.noteFailedRelease(ctx, ref)
 	return contract.HoldReleaseFailed
 }
@@ -90,7 +92,7 @@ func (r holdReleaser) noteFailedRelease(ctx context.Context, ref shared.NetworkR
 	})
 	if err != nil {
 		r.logger().WarnContext(ctx, "failed release not recorded; the hold keeps its place in the release pass",
-			"networkRef", string(ref), "err", err)
+			"networkRef", string(ref), "err", errdesc.Log(err))
 	}
 }
 
@@ -118,7 +120,7 @@ func (r holdReleaser) settle(ctx context.Context, ref shared.NetworkRef, hold ne
 	})
 	if err != nil {
 		r.logger().WarnContext(ctx, "held order release answered but not recorded; the release pass retries it",
-			"networkRef", string(ref), "outcome", string(hold), "err", err)
+			"networkRef", string(ref), "outcome", string(hold), "err", errdesc.Log(err))
 		return contract.HoldReleaseFailed
 	}
 	if settledElsewhere {

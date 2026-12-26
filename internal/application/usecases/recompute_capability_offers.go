@@ -7,6 +7,8 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/claudioed/network-fulfillment/internal/application/errdesc"
+
 	"github.com/claudioed/network-fulfillment/internal/application/contract"
 	"github.com/claudioed/network-fulfillment/internal/application/ports"
 	"github.com/claudioed/network-fulfillment/internal/domain/capabilityoffer"
@@ -80,7 +82,7 @@ func (u *RecomputeCapabilityOffers) Execute(ctx context.Context) (Result, error)
 		if err != nil {
 			if u.Logger != nil {
 				u.Logger.ErrorContext(ctx, "capability offer: usable inventory lookup failed",
-					"sku", sku, "err", err)
+					"sku", sku, "err", errdesc.Log(err))
 			}
 			continue
 		}
@@ -89,7 +91,7 @@ func (u *RecomputeCapabilityOffers) Execute(ctx context.Context) (Result, error)
 		if err != nil {
 			if u.Logger != nil {
 				u.Logger.ErrorContext(ctx, "capability offer: compute failed",
-					"sku", sku, "err", err)
+					"sku", sku, "err", errdesc.Log(err))
 			}
 			continue
 		}
@@ -99,7 +101,7 @@ func (u *RecomputeCapabilityOffers) Execute(ctx context.Context) (Result, error)
 		if err := u.Offers.Save(ctx, offer); err != nil {
 			if u.Logger != nil {
 				u.Logger.ErrorContext(ctx, "capability offer: save failed",
-					"sku", sku, "err", err)
+					"sku", sku, "err", errdesc.Log(err))
 			}
 			continue
 		}

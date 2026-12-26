@@ -11,6 +11,8 @@ import (
 	kafkago "github.com/segmentio/kafka-go"
 
 	"github.com/claudioed/network-fulfillment/internal/adapters/kafka/cloudevents"
+	"github.com/claudioed/network-fulfillment/internal/adapters/kafka/consumespan"
+	"github.com/claudioed/network-fulfillment/internal/adapters/safeerr"
 	"github.com/claudioed/network-fulfillment/internal/application/contract"
 	"github.com/claudioed/network-fulfillment/internal/application/ports"
 )
@@ -90,11 +92,14 @@ func (c *ReceiptConsumer) Close() error {
 }
 
 func (c *ReceiptConsumer) handleMessage(ctx context.Context, msg kafkago.Message) error {
-	return handleWithDeadLetter(ctx, c.Logger, "receipt consumer", c.Handle, errBadReceiptEvent, c.Reader, c.dlq, msg)
+	_, err := consumespan.Process(ctx, tracerName, msg, true, func(ctx context.Context) error {
+		return handleWithDeadLetter(ctx, c.Logger, "receipt consumer", c.Handle, errBadReceiptEvent, c.Reader, c.dlq, msg)
+	})
+	return err
 }
 
 func (c *ReceiptConsumer) dlq(ctx context.Context, msg kafkago.Message, cause error) error {
-	return c.dlqWriter.WriteMessages(ctx, deadLetterMessage(msg, c.Reader.Config().Topic, cause, c.Now()))
+	return writeDeadLetter(ctx, c.dlqWriter, deadLetterMessage(msg, c.Reader.Config().Topic, cause, c.Now()))
 }
 
 var errBadReceiptEvent = errors.New("receipt consumer: the event data is not what inbound-receiving's contract says")
@@ -155,7 +160,7 @@ func asnOf(key, fromData string) string {
 
 func (c *ReceiptConsumer) carton(ctx context.Context, key string, env ce.Event) error {
 	var d cartonReceivedData
-	if err := env.DataAs(&d); err != nil {
+	if err := safeerr.Data(env, &d); err != nil {
 		return fmt.Errorf("%w: ReceiptCartonReceived: %w", errBadReceiptEvent, err)
 	}
 	asn := asnOf(key, d.AsnNumber)
@@ -171,7 +176,7 @@ func (c *ReceiptConsumer) carton(ctx context.Context, key string, env ce.Event) 
 
 func (c *ReceiptConsumer) finding(ctx context.Context, key string, env ce.Event) error {
 	var d discrepancyData
-	if err := env.DataAs(&d); err != nil {
+	if err := safeerr.Data(env, &d); err != nil {
 		return fmt.Errorf("%w: CartonDiscrepancyRaised: %w", errBadReceiptEvent, err)
 	}
 	if key == "" || d.Kind == "" {
@@ -184,7 +189,7 @@ func (c *ReceiptConsumer) finding(ctx context.Context, key string, env ce.Event)
 
 func (c *ReceiptConsumer) closed(ctx context.Context, key string, env ce.Event) error {
 	var d receiptClosedData
-	if err := env.DataAs(&d); err != nil {
+	if err := safeerr.Data(env, &d); err != nil {
 		return fmt.Errorf("%w: ReceiptClosed: %w", errBadReceiptEvent, err)
 	}
 	asn := asnOf(key, d.AsnNumber)

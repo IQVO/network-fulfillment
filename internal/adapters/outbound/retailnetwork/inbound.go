@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/claudioed/network-fulfillment/internal/application/errdesc"
+
 	"github.com/claudioed/network-fulfillment/internal/application/contract"
 	"github.com/claudioed/network-fulfillment/internal/application/ports"
 	"github.com/claudioed/network-fulfillment/internal/domain/shared"
@@ -143,7 +145,7 @@ func (g *LiveGateway) PollInboundShipments(ctx context.Context, site shared.Site
 		return nil, err
 	}
 	if !ok {
-		g.logger.Debug("retail-network: no inbound poll, the site has no node yet", "site", site)
+		g.logger.DebugContext(ctx, "retail-network: no inbound poll, the site has no node yet", "site", site)
 		return nil, nil
 	}
 	dtos, err := g.client.pollInboundAll(ctx, nodeID, pollWindowStart(since))
@@ -229,7 +231,7 @@ func (g *LiveGateway) SubmitInboundReceipt(ctx context.Context, r contract.Inbou
 	}
 	if status == contract.SubmissionFailure {
 		failed, _, _ := g.store.Submission(ctx, row.Kind, row.Subject)
-		return fmt.Errorf("%w: %w: the network failed the inbound receipt of %s: %s", contract.ErrReceiptRefused, ErrWriteRefused, r.ShipmentRef, failed.Errors)
+		return errdesc.Quoting(fmt.Errorf("%w: %w: the network failed the inbound receipt of %s: %s", contract.ErrReceiptRefused, ErrWriteRefused, r.ShipmentRef, failed.Errors), failed.Errors, loggableErrors(failed.Errors))
 	}
 	return nil
 }

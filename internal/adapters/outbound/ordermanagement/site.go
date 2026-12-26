@@ -1,6 +1,7 @@
 package ordermanagement
 
 import (
+	"context"
 	"log/slog"
 	"maps"
 
@@ -53,20 +54,20 @@ func ValidSiteCode(s string) bool {
 // not a site code is logged and left out rather than sent: order-management
 // would answer 400 for it, and the hold (and the network's answer) must not
 // fail on a field that is optional there.
-func (p *Planner) fulfillmentSite(ref shared.NetworkRef, site shared.SiteId) string {
+func (p *Planner) fulfillmentSite(ctx context.Context, ref shared.NetworkRef, site shared.SiteId) string {
 	if site == "" {
 		return ""
 	}
 	if warehouse, ok := p.siteMap[site]; ok {
 		if !ValidSiteCode(string(warehouse)) {
-			slog.Warn("mapped warehouse site is not a site code; fulfillmentSiteId omitted",
+			slog.WarnContext(ctx, "mapped warehouse site is not a site code; fulfillmentSiteId omitted",
 				"networkRef", string(ref), "siteId", string(site), "mappedTo", string(warehouse))
 			return ""
 		}
 		return string(warehouse)
 	}
 	if !ValidSiteCode(string(site)) {
-		slog.Warn("network order site is not a site code; fulfillmentSiteId omitted",
+		slog.WarnContext(ctx, "network order site is not a site code; fulfillmentSiteId omitted",
 			"networkRef", string(ref), "siteId", string(site))
 		return ""
 	}

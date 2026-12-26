@@ -8,6 +8,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/claudioed/network-fulfillment/internal/application/errdesc"
+
 	inboundkafka "github.com/claudioed/network-fulfillment/internal/adapters/inbound/kafka"
 	"github.com/claudioed/network-fulfillment/internal/adapters/outbound/postgres"
 	"github.com/claudioed/network-fulfillment/internal/adapters/outbound/system"
@@ -104,7 +106,7 @@ func (l *shipmentConfirmedLoop) start(ctx context.Context) {
 	go func() {
 		defer l.wg.Done()
 		if err := l.consumer.Run(ctx); err != nil && ctx.Err() == nil {
-			l.logger.Error("the shipment-confirmed consumer stopped on its own; shutting down", "err", err)
+			l.logger.ErrorContext(ctx, "the shipment-confirmed consumer stopped on its own; shutting down", "err", errdesc.Log(err))
 			l.died.Store(true)
 			if l.onDeath != nil {
 				l.onDeath()
@@ -127,7 +129,7 @@ func (l *shipmentConfirmedLoop) stop(cancel context.CancelFunc, wait time.Durati
 		l.logger.Warn("the shipment-confirmed consumer did not stop before the shutdown deadline")
 	}
 	if err := l.consumer.Close(); err != nil {
-		l.logger.Warn("closing the shipment-confirmed consumer failed", "err", err)
+		l.logger.Warn("closing the shipment-confirmed consumer failed", "err", errdesc.Log(err))
 	}
 }
 

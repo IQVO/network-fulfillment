@@ -10,6 +10,8 @@ import (
 	"regexp"
 	"time"
 
+	"github.com/claudioed/network-fulfillment/internal/application/errdesc"
+
 	"github.com/claudioed/network-fulfillment/internal/application/contract"
 	"github.com/claudioed/network-fulfillment/internal/application/ports"
 	"github.com/claudioed/network-fulfillment/internal/domain/shared"
@@ -166,13 +168,13 @@ func (u *IntakeInboundShipments) attempt(ctx context.Context, rec contract.Inbou
 	}
 	if reason, final := u.verdict(err, rec.Attempts+1); final {
 		res.Rejected++
-		u.logger().Error("inbound shipment rejected, it will not be retried", "shipment", ref, "asn", rec.AsnNumber, "err", reason)
+		u.logger().Error("inbound shipment rejected, it will not be retried", "shipment", ref, "asn", rec.AsnNumber, "err", errdesc.Log(reason))
 		return u.Shipments.MarkRejected(ctx, ref, reason.Error())
 	}
 	res.Retrying++
 	wait := IntakeBackoff(rec.Attempts + 1)
 	u.logger().Warn("inbound shipment not registered yet, retrying", "shipment", ref, "asn", rec.AsnNumber,
-		"attempt", rec.Attempts+1, "retryIn", wait, "err", err)
+		"attempt", rec.Attempts+1, "retryIn", wait, "err", errdesc.Log(err))
 	return u.Shipments.MarkRetry(ctx, ref, err.Error(), u.Clock.Now().Add(wait))
 }
 

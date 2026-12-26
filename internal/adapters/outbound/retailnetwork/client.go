@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/claudioed/network-fulfillment/internal/application/errdesc"
+
 	"github.com/cenkalti/backoff/v4"
 	gobreaker "github.com/sony/gobreaker/v2"
 
@@ -99,7 +101,7 @@ func newAPIClient(cfg clientConfig) (*apiClient, error) {
 		if tr, ok := transport.(*http.Transport); ok {
 			transport = tr.Clone()
 		}
-		c.hc = &http.Client{Transport: transport}
+		c.hc = &http.Client{Transport: tracedTransport(transport)}
 	}
 	if c.logger == nil {
 		c.logger = slog.Default()
@@ -198,7 +200,7 @@ func (c *apiClient) attempt(ctx context.Context, rq request) (*apiResponse, erro
 		}
 		resp, err := c.hc.Do(req)
 		if err != nil {
-			return nil, err
+			return nil, withoutQuery(err)
 		}
 		defer func() { _ = resp.Body.Close() }()
 		raw, err := io.ReadAll(io.LimitReader(resp.Body, maxBodyBytes))
@@ -248,7 +250,7 @@ func (c *apiClient) do(ctx context.Context, rq request) (*apiResponse, error) {
 		if attempt == c.maxAttempts {
 			break
 		}
-		c.logger.Warn("retail-network call will be retried", "op", rq.op, "attempt", attempt, "wait", wait, "err", lastErr)
+		c.logger.WarnContext(ctx, "retail-network call will be retried", "op", rq.op, "attempt", attempt, "wait", wait, "err", errdesc.Log(lastErr))
 		if err := c.sleep(ctx, wait); err != nil {
 			return nil, err
 		}

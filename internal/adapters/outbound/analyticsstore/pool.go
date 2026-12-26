@@ -4,8 +4,11 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/exaring/otelpgx"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/claudioed/network-fulfillment/internal/adapters/outbound/pgtrace"
 )
 
 // MaxConns is the analytics writer's (cmd/netfulfil-projector) per-process
@@ -93,5 +96,15 @@ func newPoolWithLimits(ctx context.Context, databaseURL string, maxConns int32, 
 		_, err := conn.Exec(ctx, fmt.Sprintf("SET statement_timeout = '%s'", statementTimeout))
 		return err
 	}
-	return pgxpool.NewWithConfig(ctx, cfg)
+	// Statement text only reaches spans, never bound argument values.
+	cfg.ConnConfig.Tracer = pgtrace.New()
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		return nil, err
+	}
+	if err := otelpgx.RecordStats(pool); err != nil {
+		pool.Close()
+		return nil, fmt.Errorf("analyticsstore: record pool stats: %w", err)
+	}
+	return pool, nil
 }

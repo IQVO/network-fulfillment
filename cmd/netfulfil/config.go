@@ -14,9 +14,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/claudioed/network-fulfillment/internal/application/errdesc"
+
 	"github.com/claudioed/network-fulfillment/internal/adapters/outbound/ordermanagement"
 	"github.com/claudioed/network-fulfillment/internal/adapters/outbound/postgres"
 	"github.com/claudioed/network-fulfillment/internal/adapters/outbound/retailnetwork"
+	"github.com/claudioed/network-fulfillment/internal/adapters/outbound/telemetry"
 	"github.com/claudioed/network-fulfillment/internal/domain/shared"
 )
 
@@ -188,7 +191,7 @@ func envInt(get envFunc, logger *slog.Logger, key string, def int) int {
 	}
 	n, err := strconv.Atoi(raw)
 	if err != nil || n < 0 {
-		logger.Warn("invalid integer env var, using default", "key", key, "value", raw, "default", def, "error", err)
+		logger.Warn("invalid integer env var, using default", "key", key, "value", raw, "default", def, "error", errdesc.Log(err))
 		return def
 	}
 	return n
@@ -327,7 +330,7 @@ func switchableInterval(logger *slog.Logger, name, value string, def time.Durati
 	}
 	d, err := time.ParseDuration(raw)
 	if err != nil || d < 0 {
-		logger.Warn("invalid "+name+", using the default", "value", raw, "default", def, "error", err)
+		logger.Warn("invalid "+name+", using the default", "value", raw, "default", def, "error", errdesc.Log(err))
 		return def, true
 	}
 	return d, d > 0
@@ -352,7 +355,7 @@ func orphanHoldSweepEnabled(get envFunc, logger *slog.Logger) bool {
 	}
 	enabled, err := strconv.ParseBool(raw)
 	if err != nil {
-		logger.Warn("invalid ORPHAN_HOLD_SWEEP_ENABLED, keeping the orphaned-hold sweep on", "value", raw, "error", err)
+		logger.Warn("invalid ORPHAN_HOLD_SWEEP_ENABLED, keeping the orphaned-hold sweep on", "value", raw, "error", errdesc.Log(err))
 		return true
 	}
 	return enabled
@@ -370,7 +373,7 @@ func orphanHoldGrace(get envFunc, logger *slog.Logger) time.Duration {
 	}
 	d, err := time.ParseDuration(raw)
 	if err != nil || d < 0 {
-		logger.Warn("invalid ORPHAN_HOLD_GRACE, using the default", "value", raw, "default", defaultOrphanHoldGrace, "error", err)
+		logger.Warn("invalid ORPHAN_HOLD_GRACE, using the default", "value", raw, "default", defaultOrphanHoldGrace, "error", errdesc.Log(err))
 		return defaultOrphanHoldGrace
 	}
 	return d
@@ -417,5 +420,5 @@ func newLogger(level string) *slog.Logger {
 	default:
 		lvl = slog.LevelInfo
 	}
-	return slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: lvl}))
+	return slog.New(telemetry.WithTraceContext(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: lvl})))
 }
