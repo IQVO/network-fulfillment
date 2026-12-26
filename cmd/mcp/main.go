@@ -32,11 +32,9 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/go-chi/chi/v5/middleware"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/riandyrn/otelchi"
-	otelchimetric "github.com/riandyrn/otelchi/metric"
 
+	"github.com/claudioed/network-fulfillment/internal/adapters/httpobs"
 	inboundmcp "github.com/claudioed/network-fulfillment/internal/adapters/inbound/mcp"
 	"github.com/claudioed/network-fulfillment/internal/adapters/outbound/postgres"
 	"github.com/claudioed/network-fulfillment/internal/adapters/outbound/system"
@@ -143,31 +141,10 @@ func run() error {
 //   - The MCP Streamable HTTP endpoint is mounted at BOTH "/" and "/mcp",
 //     matching facility-layout's convention.
 //
-// Middleware order follows ADR-0013 Tier 1 item 2 verbatim: RequestID,
-// otelchi (tracing), otelchimetric (request duration + active requests),
-// the request logger, then Recoverer.
+// The middleware chain is httpobs.UseObservability (ADR 0041).
 func newRouter(mcpHandler http.Handler, serviceName string) http.Handler {
 	r := chi.NewRouter()
-	r.Use(middleware.RequestID)
-	// Probe endpoints (/healthz) fire every few seconds per pod; excluding them
-	// from otelchi spans and the otelchimetric RED histogram keeps dashboards and
-	// traces free of health-check noise.
-	r.Use(otelchi.Middleware(serviceName, otelchi.WithChiRoutes(r),
-		otelchi.WithFilter(func(r *http.Request) bool { return r.URL.Path != "/healthz" })))
-	metricCfg := otelchimetric.NewBaseConfig(serviceName)
-	requestDuration := otelchimetric.NewServerRequestDuration(metricCfg)
-	r.Use(func(next http.Handler) http.Handler {
-		instrumented := requestDuration(next)
-		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-			if req.URL.Path == "/healthz" {
-				next.ServeHTTP(w, req)
-				return
-			}
-			instrumented.ServeHTTP(w, req)
-		})
-	})
-	r.Use(otelchimetric.NewServerActiveRequests(metricCfg))
-	r.Use(middleware.Recoverer)
+	httpobs.UseObservability(r, r, serviceName, slog.Default())
 	r.Get("/healthz", healthz)
 	r.Handle("/", mcpHandler)
 	r.Mount("/mcp", mcpHandler)
@@ -206,7 +183,7 @@ func buildOrders(ctx context.Context, databaseURL, migrationsDatabaseURL, migrat
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	logger.Info("order repository wired", "backend", "postgres")
+	logger.InfoContext(ctx, "order repository wired", "backend", "postgres")
 	return postgres.NewNetworkOrderRepo(pool), pool, pool.Close, nil
 }
 
@@ -234,7 +211,7 @@ func newLogger(level string) *slog.Logger {
 	default:
 		lvl = slog.LevelInfo
 	}
-	return slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: lvl}))
+	return slog.New(telemetry.WithTraceContext(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: lvl})))
 }
 
 func getenv(key, fallback string) string {

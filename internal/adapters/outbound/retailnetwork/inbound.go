@@ -143,7 +143,7 @@ func (g *LiveGateway) PollInboundShipments(ctx context.Context, site shared.Site
 		return nil, err
 	}
 	if !ok {
-		g.logger.Debug("retail-network: no inbound poll, the site has no node yet", "site", site)
+		g.logger.DebugContext(ctx, "retail-network: no inbound poll, the site has no node yet", "site", site)
 		return nil, nil
 	}
 	dtos, err := g.client.pollInboundAll(ctx, nodeID, pollWindowStart(since))

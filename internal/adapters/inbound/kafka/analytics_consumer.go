@@ -36,6 +36,8 @@ import (
 	kafkago "github.com/segmentio/kafka-go"
 
 	"github.com/claudioed/network-fulfillment/internal/adapters/kafka/cloudevents"
+	"github.com/claudioed/network-fulfillment/internal/adapters/kafka/consumespan"
+	"github.com/claudioed/network-fulfillment/internal/adapters/safeerr"
 	"github.com/claudioed/network-fulfillment/internal/analytics/report"
 )
 
@@ -151,6 +153,8 @@ type AnalyticsConsumer struct {
 	// directly and never reach the DLQ path) — dlqPublish itself guards
 	// against a nil writer so those tests keep compiling unchanged.
 	dlqWriter *kafkago.Writer
+	// startedAt separates the replayed history from live messages.
+	startedAt time.Time
 }
 
 // NewAnalyticsConsumer constructs an AnalyticsConsumer reading topic from
@@ -179,6 +183,7 @@ func NewAnalyticsConsumer(brokers []string, topic, groupID string, projection re
 		Atomic:     atomic,
 		Logger:     logger,
 		dlqWriter:  newDLQWriter(brokers, topic+dlqTopicSuffix),
+		startedAt:  time.Now(),
 	}
 }
 
@@ -259,12 +264,22 @@ func (c *AnalyticsConsumer) Close() error {
 // dead-lettered: the offset stays uncommitted and the message is
 // redelivered on the next start.
 func (c *AnalyticsConsumer) handleMessage(ctx context.Context, msg kafkago.Message) error {
+	// A new group replays the whole topic on every boot: history gets no span.
+	live := !msg.Time.Before(c.startedAt)
+	_, err := consumespan.Process(ctx, tracerName, msg, live, func(ctx context.Context) error {
+		return c.process(ctx, msg)
+	})
+	return err
+}
+
+func (c *AnalyticsConsumer) process(ctx context.Context, msg kafkago.Message) error {
 	topic := c.Reader.Config().Topic
 
 	env, recognized, decodeErr := decodeAnalyticsEvent(msg.Value)
 	if decodeErr != nil {
 		// Not a valid CloudEvent (e.g. a retired flat-envelope message):
 		// deterministic poison, dead-lettered at once without retry.
+		consumespan.Fail(ctx, decodeErr)
 		c.log(ctx, "analytics: message is not a valid CloudEvent, sending to dead-letter topic",
 			"topic", topic, "partition", msg.Partition, "offset", msg.Offset, "error", sanitizeErr(decodeErr))
 		if dlqErr := c.dlqPublish(ctx, msg, decodeErr); dlqErr != nil {
@@ -290,6 +305,7 @@ func (c *AnalyticsConsumer) handleMessage(ctx context.Context, msg kafkago.Messa
 // regardless — one poison message must never block every other event on
 // this partition.
 func (c *AnalyticsConsumer) deadLetter(ctx context.Context, msg kafkago.Message, topic string, env ce.Event, phase string, cause error) error {
+	consumespan.Fail(ctx, cause)
 	c.log(ctx, "analytics: exhausted retries, sending to dead-letter topic",
 		"topic", topic, "dlq_topic", topic+dlqTopicSuffix, "phase", phase,
 		"ce_id", sanitizeLog(env.ID()), "ce_type", sanitizeLog(env.Type()), "attempts", maxHandlerAttempts, "error", sanitizeErr(cause))
@@ -350,7 +366,7 @@ func (c *AnalyticsConsumer) dlqPublish(ctx context.Context, msg kafkago.Message,
 	if c.dlqWriter == nil {
 		return nil
 	}
-	return c.dlqWriter.WriteMessages(ctx, deadLetterMessage(msg, c.Reader.Config().Topic, cause, time.Now()))
+	return writeDeadLetter(ctx, c.dlqWriter, deadLetterMessage(msg, c.Reader.Config().Topic, cause, time.Now()))
 }
 
 // commit acknowledges msg so it is never redelivered. Only a commit
@@ -390,7 +406,7 @@ func decodeAnalyticsEvent(raw []byte) (ce.Event, bool, error) {
 // Always called inside claimAndApply's transaction.
 func (c *AnalyticsConsumer) applyProjection(ctx context.Context, env ce.Event) error {
 	var data analyticsEventData
-	if err := env.DataAs(&data); err != nil {
+	if err := safeerr.Data(env, &data); err != nil {
 		return fmt.Errorf("analytics: decode event data: %w", err)
 	}
 	at := env.Time()

@@ -42,6 +42,8 @@ import (
 	kafkago "github.com/segmentio/kafka-go"
 
 	"github.com/claudioed/network-fulfillment/internal/adapters/kafka/cloudevents"
+	"github.com/claudioed/network-fulfillment/internal/adapters/kafka/consumespan"
+	"github.com/claudioed/network-fulfillment/internal/adapters/safeerr"
 	"github.com/claudioed/network-fulfillment/internal/domain/shared"
 )
 
@@ -291,12 +293,14 @@ func (c *Consumer) Run(ctx context.Context) error {
 			}
 			return err
 		}
-		if err := c.handle(msg); err != nil {
+		spanCtx, err := consumespan.Process(ctx, "github.com/claudioed/network-fulfillment/internal/adapters/outbound/processpathcache", msg, c.Ready(),
+			func(context.Context) error { return c.handle(msg) })
+		if err != nil {
 			if errors.Is(err, cloudevents.ErrNotCloudEvent) {
-				c.Logger.WarnContext(ctx, "skipping non-CloudEvents message",
+				c.Logger.WarnContext(spanCtx, "skipping non-CloudEvents message",
 					"topic", msg.Topic, "offset", msg.Offset, "error", sanitizeErr(err))
 			} else {
-				c.Logger.ErrorContext(ctx, "process-path capability cache message handling failed",
+				c.Logger.ErrorContext(spanCtx, "process-path capability cache message handling failed",
 					"topic", msg.Topic, "offset", msg.Offset, "error", sanitizeErr(err))
 			}
 		}
@@ -325,19 +329,19 @@ func (c *Consumer) handle(msg kafkago.Message) error {
 	switch e.Type() {
 	case typeCreated, typeUpdated:
 		var d pathData
-		if err := e.DataAs(&d); err != nil {
+		if err := safeerr.Data(e, &d); err != nil {
 			return fmt.Errorf("processpathcache: decode %s: %w", e.Type(), err)
 		}
 		c.applyPath(d)
 	case typeDeactivated:
 		var d deactivatedData
-		if err := e.DataAs(&d); err != nil {
+		if err := safeerr.Data(e, &d); err != nil {
 			return fmt.Errorf("processpathcache: decode %s: %w", e.Type(), err)
 		}
 		c.applyDeactivated(d)
 	case typeCPTScheduleChanged:
 		var d scheduleData
-		if err := e.DataAs(&d); err != nil {
+		if err := safeerr.Data(e, &d); err != nil {
 			return fmt.Errorf("processpathcache: decode %s: %w", e.Type(), err)
 		}
 		c.applySchedule(d)

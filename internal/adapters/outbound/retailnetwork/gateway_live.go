@@ -108,7 +108,7 @@ func (g *LiveGateway) convergeNodes(ctx context.Context) {
 	}
 	nodes, err := g.client.listNodes(ctx)
 	if err != nil {
-		g.logger.Warn("retail-network: listing the vendor's nodes failed; node convergence skipped this tick", "err", err)
+		g.logger.WarnContext(ctx, "retail-network: listing the vendor's nodes failed; node convergence skipped this tick", "err", err)
 		return
 	}
 	listed := make(map[string]string, len(nodes))
@@ -117,7 +117,7 @@ func (g *LiveGateway) convergeNodes(ctx context.Context) {
 	}
 	for _, site := range g.sites {
 		if err := g.convergeSite(ctx, site, listed); err != nil {
-			g.logger.Warn("retail-network: node convergence incomplete; the next tick retries", "site", site, "err", err)
+			g.logger.WarnContext(ctx, "retail-network: node convergence incomplete; the next tick retries", "site", site, "err", err)
 		}
 	}
 }
@@ -131,7 +131,7 @@ func (g *LiveGateway) convergeSite(ctx context.Context, site string, listed map[
 	}
 	def, ok := g.defs[site]
 	if !ok {
-		g.logger.Warn("retail-network: site has no node on the network and no node definition to register one from", "site", site)
+		g.logger.WarnContext(ctx, "retail-network: site has no node on the network and no node definition to register one from", "site", site)
 		return nil
 	}
 	return g.registerNode(ctx, def)

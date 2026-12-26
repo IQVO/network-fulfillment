@@ -1,4 +1,6 @@
-package http
+// Package httpobs is the standard HTTP observability chain shared by every
+// HTTP composition root (REST, reports, MCP, A2A).
+package httpobs
 
 import (
 	"log/slog"
@@ -6,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 )
 
@@ -23,10 +26,6 @@ func sanitizeForLog(s string) string {
 // request: method, path, status, duration, response size, and the chi
 // request ID. Responses with a 5xx status are logged at Error; everything
 // else at Info.
-//
-// This is used only by the reports router (NewReportsRouter): the OLTP
-// server (Server.Routes) is a plain net/http mux with no chi middleware
-// chain, so it does not import this helper.
 func RequestLogger(logger *slog.Logger) func(http.Handler) http.Handler {
 	if logger == nil {
 		logger = slog.Default()
@@ -42,7 +41,8 @@ func RequestLogger(logger *slog.Logger) func(http.Handler) http.Handler {
 			attrs := []any{
 				"method", sanitizeForLog(r.Method),
 				"path", sanitizeForLog(r.URL.Path),
-				statusKey, ww.Status(),
+				"route", routePattern(r),
+				"status", ww.Status(),
 				"duration_ms", duration.Milliseconds(),
 				"bytes", ww.BytesWritten(),
 				"request_id", sanitizeForLog(middleware.GetReqID(r.Context())),
@@ -55,4 +55,13 @@ func RequestLogger(logger *slog.Logger) func(http.Handler) http.Handler {
 			logger.InfoContext(r.Context(), "http request", attrs...)
 		})
 	}
+}
+
+// routePattern is the matched chi route, or "" outside a chi router or for a
+// request that matched none.
+func routePattern(r *http.Request) string {
+	if rctx := chi.RouteContext(r.Context()); rctx != nil {
+		return rctx.RoutePattern()
+	}
+	return ""
 }

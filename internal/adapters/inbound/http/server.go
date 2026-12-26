@@ -26,13 +26,11 @@ import (
 	"strings"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/go-chi/chi/v5/middleware"
 	"github.com/go-chi/cors"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
-	"github.com/riandyrn/otelchi"
-	otelchimetric "github.com/riandyrn/otelchi/metric"
 
+	"github.com/claudioed/network-fulfillment/internal/adapters/httpobs"
 	"github.com/claudioed/network-fulfillment/internal/adapters/inbound/poller"
 	"github.com/claudioed/network-fulfillment/internal/application/ports"
 	"github.com/claudioed/network-fulfillment/internal/application/usecases"
@@ -95,26 +93,14 @@ type Server struct {
 // composition root (OTEL_SERVICE_NAME from the chart, else this value).
 const DefaultServiceName = "network-fulfillment"
 
-// healthzPath is the kubelet's liveness probe path. The routers below exclude
-// it from otelchi spans and the otelchimetric RED histogram: probes fire every
-// few seconds per pod and would otherwise dominate traces and dashboards.
-const healthzPath = "/healthz"
-
 // Routes returns this adapter's handler.
 //
 // GETs, plus the one ADR'd POST (shipment-confirmation); that is a design
 // statement rather than an omission — see the package comment.
 //
-// Middleware order follows ADR-0013 (fleet-wide "Standard metrics
-// convention") Tier 1 item 2 verbatim: RequestID, then otelchi (tracing),
-// then otelchimetric (the http.server.request.duration and
-// http.server.active_requests instruments), then the request logger —
-// so a logged line already has a span/request id to correlate by — then
-// Recoverer. otelchi binds the global MeterProvider when the middleware
-// is built, so the composition root must call telemetry.Setup before
-// Routes() (ADR 0019); otelchi.WithChiRoutes resolves the route pattern
-// up front, so spans/metrics are named "/network-orders/{networkRef}"
-// rather than once per order ref.
+// The middleware chain is httpobs.UseObservability (ADR 0041). otelchi binds
+// the global MeterProvider when the middleware is built, so the composition
+// root must call telemetry.Setup before Routes() (ADR 0019).
 func (s *Server) Routes() http.Handler {
 	logger := s.Logger
 	if logger == nil {
@@ -126,27 +112,7 @@ func (s *Server) Routes() http.Handler {
 	}
 
 	r := chi.NewRouter()
-	r.Use(middleware.RequestID)
-	// Probe endpoints (/healthz) fire every few seconds per pod; excluding them
-	// from otelchi spans and the otelchimetric RED histogram keeps dashboards and
-	// traces free of health-check noise.
-	r.Use(otelchi.Middleware(serviceName, otelchi.WithChiRoutes(r),
-		otelchi.WithFilter(func(r *http.Request) bool { return r.URL.Path != healthzPath })))
-	metricCfg := otelchimetric.NewBaseConfig(serviceName)
-	requestDuration := otelchimetric.NewServerRequestDuration(metricCfg)
-	r.Use(func(next http.Handler) http.Handler {
-		instrumented := requestDuration(next)
-		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-			if req.URL.Path == healthzPath {
-				next.ServeHTTP(w, req)
-				return
-			}
-			instrumented.ServeHTTP(w, req)
-		})
-	})
-	r.Use(otelchimetric.NewServerActiveRequests(metricCfg))
-	r.Use(RequestLogger(logger))
-	r.Use(middleware.Recoverer)
+	httpobs.UseObservability(r, r, serviceName, logger)
 	r.Use(rejectNUL)
 	r.Use(corsMiddleware())
 

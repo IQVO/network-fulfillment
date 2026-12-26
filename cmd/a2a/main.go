@@ -192,7 +192,7 @@ func buildOrders(ctx context.Context, databaseURL, migrationsDatabaseURL, migrat
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	logger.Info("order repository wired", "backend", "postgres")
+	logger.InfoContext(ctx, "order repository wired", "backend", "postgres")
 	return postgres.NewNetworkOrderRepo(pool), pool, pool.Close, nil
 }
 
@@ -220,7 +220,7 @@ func newLogger(level string) *slog.Logger {
 	default:
 		lvl = slog.LevelInfo
 	}
-	return slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: lvl}))
+	return slog.New(telemetry.WithTraceContext(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: lvl})))
 }
 
 func getenv(key, fallback string) string {

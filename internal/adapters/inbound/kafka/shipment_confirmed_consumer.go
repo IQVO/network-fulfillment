@@ -11,6 +11,8 @@ import (
 	kafkago "github.com/segmentio/kafka-go"
 
 	"github.com/claudioed/network-fulfillment/internal/adapters/kafka/cloudevents"
+	"github.com/claudioed/network-fulfillment/internal/adapters/kafka/consumespan"
+	"github.com/claudioed/network-fulfillment/internal/adapters/safeerr"
 	"github.com/claudioed/network-fulfillment/internal/application/ports"
 	"github.com/claudioed/network-fulfillment/internal/application/usecases"
 	"github.com/claudioed/network-fulfillment/internal/domain/networkorder"
@@ -127,11 +129,14 @@ func (c *ShipmentConfirmedConsumer) Close() error {
 }
 
 func (c *ShipmentConfirmedConsumer) handleMessage(ctx context.Context, msg kafkago.Message) error {
-	return handleWithDeadLetter(ctx, c.Logger, "shipment-confirmed consumer", c.Handle, errBadShipmentEvent, c.Reader, c.dlq, msg)
+	_, err := consumespan.Process(ctx, tracerName, msg, true, func(ctx context.Context) error {
+		return handleWithDeadLetter(ctx, c.Logger, "shipment-confirmed consumer", c.Handle, errBadShipmentEvent, c.Reader, c.dlq, msg)
+	})
+	return err
 }
 
 func (c *ShipmentConfirmedConsumer) dlq(ctx context.Context, msg kafkago.Message, cause error) error {
-	return c.dlqWriter.WriteMessages(ctx, deadLetterMessage(msg, c.Reader.Config().Topic, cause, c.Now()))
+	return writeDeadLetter(ctx, c.dlqWriter, deadLetterMessage(msg, c.Reader.Config().Topic, cause, c.Now()))
 }
 
 var errBadShipmentEvent = errors.New("shipment-confirmed consumer: the event data is not what outbound-shipping's contract says")
@@ -173,7 +178,7 @@ func (c *ShipmentConfirmedConsumer) Handle(ctx context.Context, key string, raw 
 
 func (c *ShipmentConfirmedConsumer) confirm(ctx context.Context, key string, env ce.Event) error {
 	var d shipmentConfirmedData
-	if err := env.DataAs(&d); err != nil {
+	if err := safeerr.Data(env, &d); err != nil {
 		return fmt.Errorf("%w: ShipmentConfirmed: %w", errBadShipmentEvent, err)
 	}
 	// The payload's load_id is the contract's source of truth, the Kafka
@@ -202,7 +207,7 @@ func (c *ShipmentConfirmedConsumer) confirm(ctx context.Context, key string, env
 			// customer demand shares the shipment but has no NetworkOrder
 			// to confirm. Skipped and logged, never an error — a mixed
 			// load must not block the network's orders on it.
-			c.Logger.Info("shipment-confirmed consumer: no network order for order_id; skipping",
+			c.Logger.InfoContext(ctx, "shipment-confirmed consumer: no network order for order_id; skipping",
 				"ce_id", sanitizeLog(env.ID()), "load_id", sanitizeLog(loadId), "order_id", sanitizeLog(order.OrderId))
 			continue
 		}
@@ -213,7 +218,7 @@ func (c *ShipmentConfirmedConsumer) confirm(ctx context.Context, key string, env
 	if len(d.Orders) == 0 {
 		// Schema-legal (an empty array) but nothing to confirm; logged so
 		// a producer regression is visible, not silent.
-		c.Logger.Info("shipment-confirmed consumer: ShipmentConfirmed carries no orders", "ce_id", sanitizeLog(env.ID()), "load_id", sanitizeLog(loadId))
+		c.Logger.InfoContext(ctx, "shipment-confirmed consumer: ShipmentConfirmed carries no orders", "ce_id", sanitizeLog(env.ID()), "load_id", sanitizeLog(loadId))
 	}
 	return nil
 }
@@ -230,7 +235,7 @@ func (c *ShipmentConfirmedConsumer) confirmOrder(ctx context.Context, env ce.Eve
 	}
 	if c.Defer != nil && errors.Is(err, networkorder.ErrConfirmBeforeAcknowledge) {
 		if err = c.Defer.Execute(ctx, ref, loadId, packageCount); err == nil {
-			c.Logger.Info("shipment-confirmed consumer: shipment confirmed before the order was acknowledged; deferred",
+			c.Logger.InfoContext(ctx, "shipment-confirmed consumer: shipment confirmed before the order was acknowledged; deferred",
 				"ce_id", sanitizeLog(env.ID()), "load_id", sanitizeLog(loadId), "order_id", sanitizeLog(orderId))
 			return nil
 		}

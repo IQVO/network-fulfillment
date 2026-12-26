@@ -201,7 +201,7 @@ func (p *Publisher) Send(ctx context.Context, encoded ...Encoded) error {
 	for i, enc := range encoded {
 		msgs[i] = kafkago.Message{Topic: enc.Topic, Key: enc.Key, Value: enc.Value, Headers: enc.Headers}
 	}
-	return p.Writer.WriteMessages(ctx, msgs...)
+	return writeTraced(ctx, p.Writer, msgs)
 }
 
 // aggregateKey returns the partition/ordering key for an event: the

@@ -25,7 +25,7 @@ func runSweep(get envFunc, ctx context.Context, sweep *usecases.SweepAcknowledge
 		case <-ticker.C:
 			res, err := sweep.Execute(ctx)
 			if err != nil {
-				logger.Error("acknowledgement sweep failed", "err", err)
+				logger.ErrorContext(ctx, "acknowledgement sweep failed", "err", err)
 				continue
 			}
 			logSweepResult(logger, res)
@@ -50,11 +50,11 @@ func runRejectOverdue(get envFunc, ctx context.Context, rejectOverdue *usecases.
 		case <-ticker.C:
 			res, err := rejectOverdue.Execute(ctx)
 			if err != nil {
-				logger.Error("overdue-order rejection failed", "err", err)
+				logger.ErrorContext(ctx, "overdue-order rejection failed", "err", err)
 				continue
 			}
 			if res.Rejected > 0 {
-				logger.Warn("overdue orders rejected", "examined", res.Examined, "rejected", res.Rejected)
+				logger.WarnContext(ctx, "overdue orders rejected", "examined", res.Examined, "rejected", res.Rejected)
 			}
 		}
 	}
@@ -74,11 +74,11 @@ func runSweepOrphanedHolds(get envFunc, ctx context.Context, sweep *usecases.Swe
 		case <-ticker.C:
 			res, err := sweep.Execute(ctx)
 			if err != nil {
-				logger.Error("orphaned-hold sweep failed", "err", err)
+				logger.ErrorContext(ctx, "orphaned-hold sweep failed", "err", err)
 				continue
 			}
 			if res.Cancelled > 0 || res.AlreadyReleased > 0 || res.Failed > 0 {
-				logger.Warn("orphaned holds swept", "examined", res.Examined,
+				logger.WarnContext(ctx, "orphaned holds swept", "examined", res.Examined,
 					"cancelled", res.Cancelled, "alreadyReleased", res.AlreadyReleased, "failed", res.Failed)
 			}
 		}
@@ -100,11 +100,11 @@ func runReconcile(get envFunc, ctx context.Context, reconcile *usecases.Reconcil
 		case <-ticker.C:
 			res, err := reconcile.Execute(ctx)
 			if err != nil {
-				logger.Error("submitted-order reconciliation failed", "err", err)
+				logger.ErrorContext(ctx, "submitted-order reconciliation failed", "err", err)
 				continue
 			}
 			if res.Confirmed > 0 || res.Failed > 0 {
-				logger.Info("submitted orders reconciled", "examined", res.Examined, "confirmed", res.Confirmed, "failed", res.Failed, "pending", res.Pending)
+				logger.InfoContext(ctx, "submitted orders reconciled", "examined", res.Examined, "confirmed", res.Confirmed, "failed", res.Failed, "pending", res.Pending)
 			}
 		}
 	}
@@ -125,11 +125,11 @@ func runReleaseHolds(get envFunc, ctx context.Context, releaseHolds *usecases.Re
 		case <-ticker.C:
 			res, err := releaseHolds.Execute(ctx)
 			if err != nil {
-				logger.Error("held-order release pass failed", "err", err)
+				logger.ErrorContext(ctx, "held-order release pass failed", "err", err)
 				continue
 			}
 			if res.Released > 0 || res.Failed > 0 || res.Terminal > 0 {
-				logger.Info("held orders released", "examined", res.Examined, "released", res.Released, "failed", res.Failed, "terminal", res.Terminal)
+				logger.InfoContext(ctx, "held orders released", "examined", res.Examined, "released", res.Released, "failed", res.Failed, "terminal", res.Terminal)
 			}
 		}
 	}
@@ -150,11 +150,11 @@ func runConfirmPending(get envFunc, ctx context.Context, confirmPending *usecase
 		case <-ticker.C:
 			res, err := confirmPending.Execute(ctx)
 			if err != nil {
-				logger.Error("pending shipment confirmation failed", "err", err)
+				logger.ErrorContext(ctx, "pending shipment confirmation failed", "err", err)
 				continue
 			}
 			if res.Confirmed > 0 || res.Dropped > 0 || res.Failed > 0 {
-				logger.Info("pending shipments settled", "examined", res.Examined, "confirmed", res.Confirmed, "dropped", res.Dropped, "failed", res.Failed)
+				logger.InfoContext(ctx, "pending shipments settled", "examined", res.Examined, "confirmed", res.Confirmed, "dropped", res.Dropped, "failed", res.Failed)
 			}
 		}
 	}

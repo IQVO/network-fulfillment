@@ -10,6 +10,8 @@ import (
 	"testing"
 
 	"github.com/go-chi/chi/v5/middleware"
+
+	"github.com/claudioed/network-fulfillment/internal/adapters/httpobs"
 )
 
 // lhForged is a request-derived value that tries to start a forged log line.
@@ -59,7 +61,7 @@ func TestLogHygiene_AccessLogIsOneLine(t *testing.T) {
 	r := httptest.NewRequest(http.MethodGet, "/resources", nil)
 	r.Method = "GET" + lhForged
 	r = r.WithContext(context.WithValue(r.Context(), middleware.RequestIDKey, "req-1"+lhForged))
-	RequestLogger(slog.Default())(next).ServeHTTP(httptest.NewRecorder(), r)
+	httpobs.RequestLogger(slog.Default())(next).ServeHTTP(httptest.NewRecorder(), r)
 	lhAssertOneLine(t, *values, "an access log record")
 }
 

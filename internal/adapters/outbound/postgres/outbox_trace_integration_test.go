@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -161,13 +162,13 @@ func receiveDemandInSpan(t *testing.T, ctx context.Context, pool *pgxpool.Pool, 
 }
 
 // assertConsumerParentsOn checks a consumer extracting msg's headers with
-// the global propagator lands on want, as a remote parent.
+// the global propagator lands in want's trace, under a remote parent.
 func assertConsumerParentsOn(t *testing.T, msg kafkago.Message, want trace.SpanContext) {
 	t.Helper()
 	consumerCtx := otel.GetTextMapPropagator().Extract(context.Background(), kafkaHeaderCarrier(msg.Headers))
 	parent := trace.SpanContextFromContext(consumerCtx)
-	if parent.TraceID() != want.TraceID() || parent.SpanID() != want.SpanID() || !parent.IsRemote() {
-		t.Fatalf("consumer would parent on %s/%s (remote=%v), want the request span %s/%s",
+	if parent.TraceID() != want.TraceID() || !parent.IsRemote() {
+		t.Fatalf("consumer would parent on %s/%s (remote=%v), want the trace of request span %s/%s",
 			parent.TraceID(), parent.SpanID(), parent.IsRemote(), want.TraceID(), want.SpanID())
 	}
 }
@@ -214,8 +215,10 @@ func TestOutboxTrace_TraceparentCrossesTheOutboxToKafka(t *testing.T) {
 	for _, topic := range []string{outboundkafka.Topic, outboundkafka.AnalyticsTopic} {
 		for _, msg := range readMessages(t, ctx, brokers, topic, len(stored)/2) {
 			got, ok := headerValue(msg.Headers, "traceparent")
-			if !ok || got != wantTraceparent {
-				t.Fatalf("%s: Kafka traceparent = %q (present=%v), want %q", topic, got, ok, wantTraceparent)
+			// The relay's producer span continues the stored trace and
+			// replaces the header (ADR 0041).
+			if !ok || got == wantTraceparent || !strings.HasPrefix(got, "00-"+want.TraceID().String()+"-") {
+				t.Fatalf("%s: Kafka traceparent = %q (present=%v), want a new span of trace %s", topic, got, ok, want.TraceID())
 			}
 			if ct, _ := headerValue(msg.Headers, "content-type"); ct == "" {
 				t.Fatalf("%s: content-type header lost on the outbox path: %+v", topic, msg.Headers)
@@ -225,10 +228,9 @@ func TestOutboxTrace_TraceparentCrossesTheOutboxToKafka(t *testing.T) {
 	}
 }
 
-// TestOutboxTrace_RowWithoutTraceHeadersRelaysUnchanged pins the other half
-// of D27: a row written with no trace context (no active span, or a row that
-// predates trace capture) relays with exactly its stored headers, key and
-// value, and carries no traceparent a consumer could mis-parent onto.
+// TestOutboxTrace_RowWithoutTraceHeadersRelaysUnchanged: a row written with no
+// trace context relays with its key and value unchanged, and the only header
+// added is the producer span's own traceparent (ADR 0041).
 func TestOutboxTrace_RowWithoutTraceHeadersRelaysUnchanged(t *testing.T) {
 	installW3CTracing(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
@@ -255,8 +257,8 @@ func TestOutboxTrace_RowWithoutTraceHeadersRelaysUnchanged(t *testing.T) {
 	if string(msg.Key) != "po-untraced" || string(msg.Value) != `{}` {
 		t.Fatalf("row relayed changed: key=%q value=%q", msg.Key, msg.Value)
 	}
-	if len(msg.Headers) != 0 {
-		t.Fatalf("a row without stored headers must relay with none, got %+v", msg.Headers)
+	if len(msg.Headers) != 1 || msg.Headers[0].Key != "traceparent" {
+		t.Fatalf("a row without stored headers must relay with only the producer traceparent, got %+v", msg.Headers)
 	}
 }
 

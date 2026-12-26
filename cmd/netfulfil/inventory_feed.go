@@ -97,7 +97,7 @@ func runFeedInventory(ctx context.Context, w *inventoryWorker, logger *slog.Logg
 		res := w.feed.Execute(ctx)
 		sent, confirmed := res.Outcomes[contract.FeedSent], res.Outcomes[contract.FeedConfirmed]
 		if sent > 0 || confirmed > 0 {
-			logger.Info("inventory fed", "sent", sent, "confirmed", confirmed)
+			logger.InfoContext(ctx, "inventory fed", "sent", sent, "confirmed", confirmed)
 		}
 	}
 	pass()

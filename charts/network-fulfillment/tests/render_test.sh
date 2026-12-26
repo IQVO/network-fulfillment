@@ -220,4 +220,21 @@ done
 # The chart's own readinessProbe is /readyz (a real dependency check).
 grep -A3 'readinessProbe:' <<<"$api_deployment" | grep -A2 'httpGet:' | grep -q 'path: /readyz' || fail "readinessProbe must hit /readyz"
 
+# --- observability (ADR 0041) -------------------------------------------
+# Every Go component, standalone or colocated, gets the OTLP endpoint, its own
+# service name, the version and the environment.
+for spec in deployment:network-fulfillment mcp-deployment:network-fulfillment-mcp \
+  a2a-deployment:network-fulfillment-a2a projector-deployment:netfulfil-projector \
+  reports-deployment:netfulfil-reports; do
+  doc="$(render "${everything[@]}" --set environment=obs-env --show-only "templates/${spec%%:*}.yaml")"
+  [[ "$(env_value "$doc" OTEL_SERVICE_NAME)" == "${spec##*:}" ]] || fail "${spec%%:*}: OTEL_SERVICE_NAME"
+  [[ "$(env_value "$doc" ENVIRONMENT)" == "obs-env" ]] || fail "${spec%%:*}: ENVIRONMENT"
+  [[ -n "$(env_value "$doc" OTEL_EXPORTER_OTLP_ENDPOINT)" ]] || fail "${spec%%:*}: OTEL_EXPORTER_OTLP_ENDPOINT"
+  [[ -n "$(env_value "$doc" SERVICE_VERSION)" ]] || fail "${spec%%:*}: SERVICE_VERSION"
+done
+agents_doc="$(render "${everything[@]}" --set agents.colocate=true --show-only templates/agents-deployment.yaml)"
+for name in network-fulfillment-mcp network-fulfillment-a2a; do
+  grep -qE "value: \"?${name}\"?$" <<<"$agents_doc" || fail "colocated agents: OTEL_SERVICE_NAME $name"
+done
+
 echo "PASS: network-fulfillment chart render assertions"

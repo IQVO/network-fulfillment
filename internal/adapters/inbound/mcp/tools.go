@@ -161,10 +161,7 @@ func (d Deps) registerTools(server *mcp.Server) {
 	}
 }
 
-// addTool registers one tool. Unlike facility-layout's addTool, which
-// wraps every call in a trace span, this is a direct registration with
-// no per-tool-call tracing — cmd/mcp's otelchi middleware (ADR 0020)
-// instruments the HTTP transport, not individual tool invocations.
+// addTool registers one tool; tracing is traceToolCalls.
 func addTool[In, Out any](
 	server *mcp.Server,
 	tool *mcp.Tool,
