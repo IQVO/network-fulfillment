@@ -701,6 +701,134 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
+  /products/{sku}/pack-levels/{level}/stacking:
+    parameters:
+      - $ref: "#/components/parameters/Sku"
+      - $ref: "#/components/parameters/StackingLevelPath"
+    put:
+      operationId: declarePackLevelStacking
+      summary: Declare the stacking of a pack level
+      description: |
+        Sets or replaces how the ACTIVE `INNER` or `CASE` level may be placed
+        and how much weight it carries (ADR 0019). Repeating the current
+        declaration changes nothing. Retiring the level, or superseding its
+        GTIN, ends the declaration. Returns 201 when the level had none, else
+        200. Raises `ProductStackingDeclared`.
+      tags: [Packaging]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StackingInput"
+            example: { orientation: UPRIGHT, maxLoadOnTopG: 20000 }
+      responses:
+        "200":
+          description: The declaration after the call (unchanged or replaced).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StackingResource"
+              example: { sku: SKU-1, level: CASE, orientation: UPRIGHT, maxLoadOnTopG: 20000, version: 4 }
+        "201":
+          description: The level had no declaration; it has one now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StackingResource"
+              example: { sku: SKU-1, level: CASE, orientation: UPRIGHT, maxLoadOnTopG: 20000, version: 4 }
+        "400":
+          description: Bad SKU, level, orientation or load, or a malformed body.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+              example:
+                type: https://errors.product-master.warehouse-systems.dev/invalid-stacking
+                title: Stacking declaration is invalid
+                status: 400
+                detail: "invalid stacking declaration: orientation must be ANY or UPRIGHT"
+                instance: /products/SKU-1/pack-levels/CASE/stacking
+        "404":
+          description: The product is not registered, or has no active level there.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+              example:
+                type: https://errors.product-master.warehouse-systems.dev/pack-level-not-found
+                title: Pack level not found
+                status: 404
+                detail: "pack level not found: no active CASE level"
+                instance: /products/SKU-1/pack-levels/CASE/stacking
+        "409":
+          $ref: "#/components/responses/PackLevelConflict"
+        "422":
+          description: The level is EACH or PALLET.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+              example:
+                type: https://errors.product-master.warehouse-systems.dev/stacking-not-supported-for-level
+                title: Stacking is declared for INNER and CASE levels only
+                status: 422
+                detail: "stacking is declared for INNER and CASE levels only: not PALLET"
+                instance: /products/SKU-1/pack-levels/CASE/stacking
+        "500":
+          $ref: "#/components/responses/InternalError"
+    get:
+      operationId: getPackLevelStacking
+      summary: Get the stacking of a pack level
+      description: The declaration in effect on the ACTIVE `INNER` or `CASE` level (ADR 0019).
+      tags: [Packaging]
+      responses:
+        "200":
+          description: The declaration.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StackingResource"
+              example: { sku: SKU-1, level: CASE, orientation: UPRIGHT, maxLoadOnTopG: 20000, version: 4 }
+        "400":
+          description: Bad SKU, level, orientation or load, or a malformed body.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+              example:
+                type: https://errors.product-master.warehouse-systems.dev/invalid-stacking
+                title: Stacking declaration is invalid
+                status: 400
+                detail: "invalid stacking declaration: orientation must be ANY or UPRIGHT"
+                instance: /products/SKU-1/pack-levels/CASE/stacking
+        "404":
+          description: The product is not registered, has no active level there, or the level has no declaration.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+              example:
+                type: https://errors.product-master.warehouse-systems.dev/stacking-not-declared
+                title: No stacking is declared for this pack level
+                status: 404
+                detail: "no stacking is declared for this pack level: CASE"
+                instance: /products/SKU-1/pack-levels/CASE/stacking
+        "422":
+          description: The level is EACH or PALLET.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+              example:
+                type: https://errors.product-master.warehouse-systems.dev/stacking-not-supported-for-level
+                title: Stacking is declared for INNER and CASE levels only
+                status: 422
+                detail: "stacking is declared for INNER and CASE levels only: not PALLET"
+                instance: /products/SKU-1/pack-levels/CASE/stacking
+        "500":
+          $ref: "#/components/responses/InternalError"
+
   /healthz:
     get:
       operationId: healthz
@@ -924,6 +1052,14 @@ components:
       description: The packaging level, upper case.
       schema:
         $ref: "#/components/schemas/PackLevel"
+    StackingLevelPath:
+      name: level
+      in: path
+      required: true
+      description: The packaging level, upper case. EACH and PALLET are refused with 422.
+      schema:
+        type: string
+        enum: [INNER, CASE]
     Sku:
       name: sku
       in: path
@@ -1314,6 +1450,34 @@ components:
             sku: { type: string, example: SKU-1 }
             version: { type: integer, format: int64, description: The product version after this call. }
         - $ref: "#/components/schemas/PackLevelDefinition"
+    StackingInput:
+      type: object
+      additionalProperties: false
+      required: [orientation, maxLoadOnTopG]
+      properties:
+        orientation:
+          type: string
+          enum: [ANY, UPRIGHT]
+          description: UPRIGHT keeps the pack's height vertical.
+        maxLoadOnTopG:
+          type: integer
+          format: int64
+          minimum: 0
+          maximum: 100000000
+          description: Weight the pack may carry, in grams. 0 means nothing on top.
+    StackingResource:
+      type: object
+      required: [sku, level, orientation, maxLoadOnTopG, version]
+      properties:
+        sku: { type: string, example: SKU-1 }
+        level:
+          type: string
+          enum: [INNER, CASE]
+        orientation:
+          type: string
+          enum: [ANY, UPRIGHT]
+        maxLoadOnTopG: { type: integer, format: int64 }
+        version: { type: integer, format: int64, description: The product version after this call. }
     PackLevelList:
       type: object
       required: [sku, version, items]
