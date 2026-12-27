@@ -43,7 +43,7 @@ info:
   license:
     name: UNLICENSED
 servers:
-- url: http://localhost:8000/api/retail-network/vendor-connectivity
+- url: http://localhost:8000/api/vendor-connectivity
 tags:
 - name: Purchase Orders
   description: Poll and read purchase orders issued to the vendor's nodes.
