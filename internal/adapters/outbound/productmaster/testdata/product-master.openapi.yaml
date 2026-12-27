@@ -420,6 +420,106 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
+  /products/{sku}/shelf-life:
+    parameters:
+      - $ref: "#/components/parameters/Sku"
+    put:
+      operationId: declareProductShelfLife
+      summary: Declare the shelf life of a product
+      description: |
+        Sets or replaces the whole shelf-life rule of a registered product
+        (ADR 0020). `minDaysAtShip` must not exceed `minDaysAtReceipt`, which
+        must not exceed `totalShelfLifeDays` when that is given. `NONE`
+        declares that the product is not date-controlled: it takes no
+        `totalShelfLifeDays` and both minimums are 0. An omitted minimum is 0
+        and an explicit `null` is refused. Repeating the current rule changes
+        nothing. Returns 201 when the product had no rule, else 200. Raises
+        `ProductShelfLifeDeclared`; consumers enforce the rule.
+      tags: [Products]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ShelfLifeInput"
+            example: { dateBasis: BEST_BEFORE, totalShelfLifeDays: 365, minDaysAtReceipt: 180, minDaysAtShip: 30 }
+      responses:
+        "200":
+          description: The rule after the call (unchanged or replaced).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShelfLifeResource"
+              example: { sku: SKU-1, dateBasis: BEST_BEFORE, totalShelfLifeDays: 365, minDaysAtReceipt: 180, minDaysAtShip: 30, version: 2 }
+        "201":
+          description: The product had no rule; it has one now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShelfLifeResource"
+              example: { sku: SKU-1, dateBasis: BEST_BEFORE, totalShelfLifeDays: 365, minDaysAtReceipt: 180, minDaysAtShip: 30, version: 2 }
+        "400":
+          description: Bad SKU, a malformed body, or a rule that breaks an invariant.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+              example:
+                type: https://errors.product-master.warehouse-systems.dev/invalid-shelf-life
+                title: Shelf life is invalid
+                status: 400
+                detail: "invalid shelf life: minDaysAtShip must not exceed minDaysAtReceipt"
+                instance: /products/SKU-1/shelf-life
+        "404":
+          $ref: "#/components/responses/ProductNotFound"
+        "409":
+          $ref: "#/components/responses/ConcurrentModification"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    get:
+      operationId: getProductShelfLife
+      summary: Get the shelf life of a product
+      description: |
+        The declared rule (ADR 0020). A product declared as not date-controlled
+        answers 200 with `NONE`; one that never declared a rule answers 404
+        `shelf-life-not-declared`. Treat both as undated.
+      tags: [Products]
+      responses:
+        "200":
+          description: The rule.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShelfLifeResource"
+              example: { sku: SKU-1, dateBasis: BEST_BEFORE, totalShelfLifeDays: 365, minDaysAtReceipt: 180, minDaysAtShip: 30, version: 2 }
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          description: The SKU is not registered, or it never declared a shelf life.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+              examples:
+                productNotFound:
+                  summary: SKU not registered
+                  value:
+                    type: https://errors.product-master.warehouse-systems.dev/product-not-found
+                    title: Product not found
+                    status: 404
+                    detail: "product not found"
+                    instance: /products/SKU-UNKNOWN/shelf-life
+                shelfLifeNotDeclared:
+                  summary: Registered, never declared a shelf life
+                  value:
+                    type: https://errors.product-master.warehouse-systems.dev/shelf-life-not-declared
+                    title: No shelf life is declared for this product
+                    status: 404
+                    detail: "no shelf life is declared for this product"
+                    instance: /products/SKU-1/shelf-life
+        "500":
+          $ref: "#/components/responses/InternalError"
+
   /gtins/{gtin}:
     parameters:
       - $ref: "#/components/parameters/Gtin"
@@ -1477,6 +1577,48 @@ components:
           type: string
           enum: [ANY, UPRIGHT]
         maxLoadOnTopG: { type: integer, format: int64 }
+        version: { type: integer, format: int64, description: The product version after this call. }
+    DateBasis:
+      type: string
+      description: |
+        What the date on the goods means: `EXPIRY` (must not be used after it),
+        `BEST_BEFORE` (loses quality after it), `NONE` (not date-controlled).
+      enum: [EXPIRY, BEST_BEFORE, NONE]
+    ShelfLifeInput:
+      type: object
+      additionalProperties: false
+      required: [dateBasis]
+      properties:
+        dateBasis: { $ref: "#/components/schemas/DateBasis" }
+        totalShelfLifeDays:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 36500
+          description: Days from production to the date. Leave it out when unknown; not allowed with NONE.
+        minDaysAtReceipt:
+          type: integer
+          format: int32
+          minimum: 0
+          maximum: 36500
+          default: 0
+          description: Days that must remain when goods arrive. At most totalShelfLifeDays; 0 with NONE.
+        minDaysAtShip:
+          type: integer
+          format: int32
+          minimum: 0
+          maximum: 36500
+          default: 0
+          description: Days that must remain when goods leave. At most minDaysAtReceipt; 0 with NONE.
+    ShelfLifeResource:
+      type: object
+      required: [sku, dateBasis, minDaysAtReceipt, minDaysAtShip, version]
+      properties:
+        sku: { type: string, example: SKU-1 }
+        dateBasis: { $ref: "#/components/schemas/DateBasis" }
+        totalShelfLifeDays: { type: integer, format: int32, description: Absent when not given. }
+        minDaysAtReceipt: { type: integer, format: int32 }
+        minDaysAtShip: { type: integer, format: int32 }
         version: { type: integer, format: int64, description: The product version after this call. }
     PackLevelList:
       type: object
