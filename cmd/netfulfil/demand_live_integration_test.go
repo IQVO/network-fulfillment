@@ -207,8 +207,8 @@ func expectOneAnswerThenRelease(t *testing.T, ctx context.Context, rig *liveRig,
 	expectEqual(t, "order-management raise requests", raises, 1)
 	expectEqual(t, "order-management orders", orders, 1)
 	expectEqual(t, "order-management cancels", cancels, 0)
-	if !slices.Equal(releases, []string{"om-live-1"}) {
-		t.Fatalf("order-management releases = %v, want [om-live-1]", releases)
+	if !slices.Equal(slices.Compact(releases), []string{"om-live-1"}) {
+		t.Fatalf("order-management releases = %v, want only om-live-1", releases)
 	}
 	if lines := rig.planner.heldLines(); !slices.Equal(lines, []string{liveSKU + " x2"}) {
 		t.Fatalf("order-management lines = %v, want [%s x2] (the listing translated to the SKU)", lines, liveSKU)
@@ -356,9 +356,12 @@ func TestLiveDemand_RestartAfterAcknowledgementSubmitted(t *testing.T) {
 	e2eWaitFor(t, ctx, 60*time.Second, "the order is ACKNOWLEDGED after the transaction succeeded", func() bool {
 		return rig.count(t, ctx, `SELECT count(*) FROM network_orders WHERE state = 'ACKNOWLEDGED'`) == 1
 	})
+	// At least once: the reconcile pass releases right after it commits, and a
+	// release pass ticking meanwhile may send the same release again with the
+	// same Idempotency-Key, which order-management replays (ADR 0039).
 	e2eWaitFor(t, ctx, 30*time.Second, "the held order is released", func() bool {
 		_, _, releases, _ := rig.planner.snapshot()
-		return len(releases) == 1
+		return len(releases) > 0
 	})
 
 	t.Run("one order-management order and one acknowledgement in total", func(t *testing.T) {
@@ -366,8 +369,8 @@ func TestLiveDemand_RestartAfterAcknowledgementSubmitted(t *testing.T) {
 		expectEqual(t, "order-management raise requests", raises, 1)
 		expectEqual(t, "order-management orders", orders, 1)
 		expectEqual(t, "order-management cancels", cancels, 0)
-		if !slices.Equal(releases, []string{"om-live-1"}) {
-			t.Fatalf("order-management releases = %v, want [om-live-1]", releases)
+		if !slices.Equal(slices.Compact(releases), []string{"om-live-1"}) {
+			t.Fatalf("order-management releases = %v, want only om-live-1", releases)
 		}
 		expectEqual(t, "acknowledgement requests", rig.network.requestCount(http.MethodPost, "/vendor/acknowledgements"), 1)
 		expectEqual(t, "acknowledgement writes", rig.network.writeCount("/vendor/acknowledgements"), 1)
