@@ -123,6 +123,10 @@ func NewPublisher(brokers []string, newId func() string) *Publisher {
 			// never stored. RequireAll + a synchronous writer (no Async)
 			// returns a failed write to the relay/caller.
 			RequiredAcks: kafkago.RequireAll,
+			// BatchSize 1: the relay writes one message per WriteMessages
+			// call. A larger batch never fills, so each call would wait out
+			// BatchTimeout (kafka-go's default is 1s: one event per second).
+			BatchSize: 1,
 		},
 		NewId: newId,
 	}

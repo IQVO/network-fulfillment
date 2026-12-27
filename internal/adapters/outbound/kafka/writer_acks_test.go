@@ -34,6 +34,9 @@ func TestPublishers_WaitForAllInSyncReplicas(t *testing.T) {
 			if w.RequiredAcks != kafkago.RequireAll {
 				t.Fatalf("RequiredAcks = %v, want RequireAll (kafka-go's default is RequireNone, acks=0)", w.RequiredAcks)
 			}
+			if w.BatchSize != 1 {
+				t.Fatalf("BatchSize = %d, want 1: a one-message write must not wait for the batch to fill", w.BatchSize)
+			}
 			if w.Async {
 				t.Fatal("publisher writer must be synchronous so a failed write reaches the outbox/caller")
 			}
