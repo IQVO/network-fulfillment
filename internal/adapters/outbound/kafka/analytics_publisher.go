@@ -54,6 +54,8 @@ func NewAnalyticsPublisher(brokers []string, newId func() string) *AnalyticsPubl
 			// default would let the outbox relay mark unstored rows
 			// published; RequireAll + synchronous returns the error.
 			RequiredAcks: kafkago.RequireAll,
+			// BatchSize 1: see NewPublisher.
+			BatchSize: 1,
 		},
 		NewId: newId,
 	}

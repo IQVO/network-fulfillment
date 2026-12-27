@@ -211,6 +211,9 @@ func newDLQWriter(brokers []string, dlqTopic string) *kafkago.Writer {
 		// every in-sync replica; the writer stays synchronous so a failed
 		// dead-letter write reaches the consumer.
 		RequiredAcks: kafkago.RequireAll,
+		// BatchSize 1: dead letters are written one at a time; a batch that
+		// never fills waits out kafka-go's 1s default BatchTimeout.
+		BatchSize: 1,
 	}
 }
 
