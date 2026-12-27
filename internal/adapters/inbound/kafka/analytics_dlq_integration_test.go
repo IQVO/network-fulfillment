@@ -186,7 +186,14 @@ func TestAnalyticsConsumer_PoisonMessage_GoesToDeadLetterTopicWithoutBlockingPar
 	defer dlqCancel()
 	dlqMsg, err := dlqReader.ReadMessage(dlqCtx)
 	if err != nil {
-		t.Fatalf("read DLQ message: %v", err)
+		// A dead-letter write that failed stops Run; without its error the
+		// read timeout says nothing about which side broke.
+		select {
+		case rerr := <-runErr:
+			t.Fatalf("read DLQ message: %v (consumer.Run had returned: %v)", err, rerr)
+		default:
+			t.Fatalf("read DLQ message: %v (consumer.Run still running)", err)
+		}
 	}
 	if string(dlqMsg.Key) != poisonEventID {
 		t.Errorf("DLQ message key = %q, want %q (raw key preserved)", string(dlqMsg.Key), poisonEventID)
@@ -282,6 +289,24 @@ func createTopic(t *testing.T, ctx context.Context, brokers []string, topic stri
 		ReplicationFactor: 1,
 	}); err != nil {
 		t.Fatalf("create topic %s: %v", topic, err)
+	}
+	awaitLeader(t, ctx, controllerConn, topic)
+}
+
+// awaitLeader blocks until the broker's metadata lists topic with a leader,
+// so no client snapshots the cluster before the topic is in it.
+func awaitLeader(t *testing.T, ctx context.Context, conn *kafkago.Conn, topic string) {
+	t.Helper()
+	for {
+		partitions, err := conn.ReadPartitions(topic)
+		if err == nil && len(partitions) > 0 && partitions[0].Leader.Host != "" {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatalf("topic %s has no leader: %v (last metadata error: %v)", topic, ctx.Err(), err)
+		case <-time.After(100 * time.Millisecond):
+		}
 	}
 }
 

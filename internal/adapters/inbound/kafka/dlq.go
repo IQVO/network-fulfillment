@@ -79,11 +79,28 @@ func handleWithDeadLetter(
 	return reader.CommitMessages(ctx, msg)
 }
 
+// dlqWriteBudget bounds how long writeDeadLetter keeps retrying. It must
+// outlast kafka-go's metadata cache (Transport.MetadataTTL, 6s by default).
+const dlqWriteBudget = 15 * time.Second
+
 // writeDeadLetter publishes msg to w under one producer span, child of the
 // failed consume span, whose context replaces the message's traceparent.
+//
+// The write is retried here because kafka-go does not: Writer.WriteMessages
+// resolves the topic's partitions from the Transport's cached metadata and
+// returns a stale "unknown topic" (or a failed refresh) at once, outside its
+// own MaxAttempts. That error stops the consume loop, so one stale snapshot
+// would take the consumer down over a topic that exists.
 func writeDeadLetter(ctx context.Context, w *kafkago.Writer, msg kafkago.Message) error {
 	ctx, span := producespan.Start(ctx, w.Topic, &msg.Headers)
-	err := w.WriteMessages(ctx, msg)
+	policy := backoff.NewExponentialBackOff(
+		backoff.WithInitialInterval(retryInitialInterval),
+		backoff.WithMaxInterval(retryMaxInterval),
+		backoff.WithMaxElapsedTime(dlqWriteBudget),
+	)
+	err := backoff.Retry(func() error {
+		return w.WriteMessages(ctx, msg)
+	}, backoff.WithContext(policy, ctx))
 	producespan.End(span, err)
 	return err
 }
