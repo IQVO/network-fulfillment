@@ -181,7 +181,9 @@ channels:
       `known_skus` local copy (ADR 0003, group from env `PRODUCT_CONSUMER_GROUP`,
       always running); `ProductPackLevelDeclared` and
       `ProductPackLevelRetired` feed the packaging view (group from env
-      `PACKAGING_CONSUMER_GROUP`). Every other type on the topic is ignored.
+      `PACKAGING_CONSUMER_GROUP`), and `ProductShelfLifeDeclared` feeds the
+      shelf-life copy under the same group (ADR 0031). Every other type on the
+      topic is ignored.
     publish:
       operationId: consumeProductRegistered
       summary: Consume product-master's ProductRegistered.
@@ -196,6 +198,7 @@ channels:
           - $ref: "#/components/messages/ProductRegistered"
           - $ref: "#/components/messages/ProductPackLevelDeclared"
           - $ref: "#/components/messages/ProductPackLevelRetired"
+          - $ref: "#/components/messages/ProductShelfLifeDeclared"
 
   warehouse.facility.events:
     description: |
@@ -599,6 +602,13 @@ components:
         `Damaged` quantities as held stock (reason `DAMAGED`, its ADR 0052); it
         dedupes on the CloudEvents `id`. A later hold of Good units is its own
         fact, `ReceiptLineHeld` (ADR 0029).
+
+        **Lot and dates (ADR 0031).** `lot`, `expiry`, `best_before` and
+        `production_date` are present only for a product product-master declared
+        date-controlled, and only for what is known. A consumer derives the date
+        goods expire on from the rule's basis: `expiry` (EXPIRY) or
+        `best_before` (BEST_BEFORE), else `production_date` plus the total shelf
+        life.
       contentType: application/cloudevents+json
       tags:
         - name: receipt
@@ -1518,6 +1528,22 @@ components:
       payload:
         $ref: "#/components/schemas/ProductPackLevelRetiredEvent"
 
+    ProductShelfLifeDeclared:
+      name: ProductShelfLifeDeclared
+      title: product-master ProductShelfLifeDeclared (consumed)
+      summary: The shelf-life rule of a product was set or changed.
+      description: |
+        `type` = `com.warehouse.wms.product-master.product.ProductShelfLifeDeclared`,
+        source `/warehouse/product-master`, dataschema
+        `urn:warehouse:product-master:events:ProductShelfLifeDeclared:v1`; subject
+        and key = the SKU. Produced by product-master; the whole rule, applied
+        only when its `version` is newer than the local copy's (ADR 0031).
+      contentType: application/cloudevents+json
+      tags:
+        - name: consumed
+      payload:
+        $ref: "#/components/schemas/ProductShelfLifeDeclaredEvent"
+
     LocationSlotRegistered:
       name: LocationSlotRegistered
       title: facility-layout LocationSlotRegistered (consumed)
@@ -1813,6 +1839,11 @@ components:
                 pack_gtin: { type: string, description: Optional; the CASE GTIN when received as cases or from a homogeneous carton. }
                 cases: { type: integer, minimum: 1, description: Optional; cases booked; `quantity` stays eaches. }
                 sscc: { type: string, description: Optional; the carton the quantity came from. }
+                lot: { type: string, maxLength: 20, description: "Optional; GS1 AI 10 (ADR 0031)." }
+                expiry: { type: string, format: date, description: "Optional; expiry date (AI 17)." }
+                best_before: { type: string, format: date, description: "Optional; best-before date (AI 15)." }
+                production_date: { type: string, format: date, description: "Optional; production date (AI 11)." }
+                shelf_life_override_reason: { type: string, enum: [supplier-agreed, quality-approved, urgent-demand], description: Optional; short-dated goods accepted by reason code. }
 
     ReceiptLineHeldEvent:
       allOf:
@@ -1831,6 +1862,10 @@ components:
                 reason: { type: string, enum: [QC_PENDING, SUSPECT] }
                 owner_ref: { type: string, description: Optional; omitted for fleet-owned stock. }
                 held_at: { type: string, format: date-time }
+                lot: { type: string, maxLength: 20, description: "Optional; GS1 AI 10 (ADR 0031)." }
+                expiry: { type: string, format: date, description: "Optional; expiry date (AI 17)." }
+                best_before: { type: string, format: date, description: "Optional; best-before date (AI 15)." }
+                production_date: { type: string, format: date, description: "Optional; production date (AI 11)." }
 
     ReceiptCartonReceivedEvent:
       allOf:
@@ -1885,7 +1920,7 @@ components:
                 sscc: { type: string, description: Omitted when the finding has no SSCC. }
                 kind:
                   type: string
-                  enum: [UnexpectedCarton, MissingCarton, DuplicateSscc, UnknownGtin, CaseQtyMismatch, MixedCaseDeclaredAsCasePack, UnlabelledCarton, CartonOverLimit, MixedCartonContentMismatch, LabelNonCompliant, WrongDestination]
+                  enum: [UnexpectedCarton, MissingCarton, DuplicateSscc, UnknownGtin, CaseQtyMismatch, MixedCaseDeclaredAsCasePack, UnlabelledCarton, CartonOverLimit, MixedCartonContentMismatch, LabelNonCompliant, WrongDestination, MissingContentGtin, ExpiryMissing, ShortShelfLife, Expired]
                 expected: { type: string, description: "A count, a SKU, or `sku:qty` / `grossWeightG:<n>` pairs (CartonOverLimit: the breached limits; MixedCartonContentMismatch: the manifest; LabelNonCompliant: the reason code, e.g. `conflicting_ais`)." }
                 actual: { type: string, description: "The counterpart of `expected` (LabelNonCompliant: the raw scan; WrongDestination: the GLN the label named)." }
                 at: { type: string, format: date-time }
@@ -2102,6 +2137,21 @@ components:
                 is_orderable: { type: boolean }
                 is_despatch_unit: { type: boolean }
                 effective_from: { type: string, format: date-time }
+                version: { type: integer, minimum: 1 }
+    ProductShelfLifeDeclaredEvent:
+      allOf:
+        - $ref: "#/components/schemas/CloudEventEnvelope"
+        - type: object
+          properties:
+            data:
+              type: object
+              required: [sku, date_basis, min_days_at_receipt, min_days_at_ship, version]
+              properties:
+                sku: { type: string }
+                date_basis: { type: string, enum: [EXPIRY, BEST_BEFORE, NONE] }
+                total_shelf_life_days: { type: integer, minimum: 1, maximum: 36500 }
+                min_days_at_receipt: { type: integer, minimum: 0, maximum: 36500 }
+                min_days_at_ship: { type: integer, minimum: 0, maximum: 36500 }
                 version: { type: integer, minimum: 1 }
     ProductPackLevelRetiredEvent:
       allOf:

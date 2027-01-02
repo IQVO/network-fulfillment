@@ -66,6 +66,8 @@ info:
     `scan-kind-mismatch`, `unsupported-pack-level`, `invalid-override-reason`,
     `invalid-tolerance-band`, `receiving-policy-not-found`,
     `tolerance-override-required`, `tolerance-blocked`, `version-mismatch`,
+    `invalid-goods-dates`, `invalid-shelf-life-override-reason`,
+    `expiry-missing`, `goods-expired`, `short-shelf-life`,
     `concurrent-modification`, `resource-not-found` (a NUL character in the
     request path), `dependency-unavailable` (`/readyz` while Postgres or Kafka
     is unreachable), `internal-error`. A NUL (U+0000) in a JSON body is a 400
@@ -1369,8 +1371,9 @@ components:
         `duplicate-sscc`, `asn-in-progress`, `asn-not-receivable`,
         `receipt-already-open`, `tolerance-override-required`, `tolerance-blocked`,
         `sscc-prefix-not-configured`, `sscc-serial-exhausted`,
-        `counted-contents-not-mixed`, `scan-kind-mismatch` and
-        `unsupported-pack-level`. Rows are kept for the retention window
+        `counted-contents-not-mixed`, `scan-kind-mismatch`,
+        `unsupported-pack-level`,
+        `expiry-missing`, `goods-expired`, `short-shelf-life`. Rows are kept for the retention window
         (default 24 hours).
       schema:
         type: string
@@ -1640,7 +1643,8 @@ components:
         `asn-not-on-appointment`, `line-not-on-asn`, `invalid-sscc`,
         `duplicate-sscc`, `homogeneous-carton-mixed`, `carton-contents-mismatch`,
         `scan-kind-mismatch`, `unsupported-pack-level`,
-        `counted-contents-not-mixed`, `counted-sku-unknown` or `unknown-gtin`.
+        `counted-contents-not-mixed`, `counted-sku-unknown`, `unknown-gtin`,
+        `expiry-missing`, `goods-expired` or `short-shelf-life`.
       content:
         application/problem+json:
           schema:
@@ -1881,6 +1885,14 @@ components:
             hard stop); ignored without a policy.
         lot: { type: string, maxLength: 20 }
         expiry: { type: string, description: "`YYYY-MM-DD`." }
+        bestBefore: { type: string, format: date, description: "Best-before date (AI 15), `YYYY-MM-DD` (ADR 0031)." }
+        productionDate: { type: string, format: date, description: "Production date (AI 11), `YYYY-MM-DD` (ADR 0031)." }
+        shelfLifeOverrideReason:
+          type: string
+          enum: [supplier-agreed, quality-approved, urgent-demand]
+          description: |
+            Accepts goods with less than the product's minimum shelf life at
+            receipt (ADR 0031). It never accepts expired or undated goods.
     SsccAssignment:
       type: object
       required: [lpn, sscc, humanReadable, elementString, symbology, ssccSource, units, discrepancies, version]
@@ -1916,6 +1928,14 @@ components:
         condition: { $ref: "#/components/schemas/Condition" }
         lot: { type: string, maxLength: 20 }
         expiry: { type: string, description: "`YYYY-MM-DD`." }
+        bestBefore: { type: string, format: date, description: "Best-before date (AI 15), `YYYY-MM-DD` (ADR 0031)." }
+        productionDate: { type: string, format: date, description: "Production date (AI 11), `YYYY-MM-DD` (ADR 0031)." }
+        shelfLifeOverrideReason:
+          type: string
+          enum: [supplier-agreed, quality-approved, urgent-demand]
+          description: |
+            Accepts goods with less than the product's minimum shelf life at
+            receipt (ADR 0031). It never accepts expired or undated goods.
         countedContents:
           type: array
           maxItems: 200
@@ -2009,8 +2029,12 @@ components:
         may itself be GS1-compliant; nothing is booked). The last three kinds
         have no W13 code; their CBV dispositions are
         `non_conformant`, `mismatch_instance` and `non_conformant`
-        (ADR 0024, ADR 0025).
-      enum: [UnexpectedCarton, MissingCarton, DuplicateSscc, UnknownGtin, CaseQtyMismatch, MixedCaseDeclaredAsCasePack, UnlabelledCarton, CartonOverLimit, MixedCartonContentMismatch, LabelNonCompliant, WrongDestination, MissingContentGtin]
+        (ADR 0024, ADR 0025). `ExpiryMissing`, `ShortShelfLife` and `Expired`
+        = the product is date-controlled and the scanned goods have no date,
+        less than the minimum life left, or are past their date
+        (`expected` is `<sku>:<basis or minimum days>`, `actual`
+        `<sku>:<date>`; nothing is booked; `non_conformant`, ADR 0031).
+      enum: [UnexpectedCarton, MissingCarton, DuplicateSscc, UnknownGtin, CaseQtyMismatch, MixedCaseDeclaredAsCasePack, UnlabelledCarton, CartonOverLimit, MixedCartonContentMismatch, LabelNonCompliant, WrongDestination, MissingContentGtin, ExpiryMissing, ShortShelfLife, Expired]
     CartonDiscrepancy:
       type: object
       required: [kind]
@@ -2176,6 +2200,16 @@ components:
           maximum: 2147483647
         condition:
           $ref: "#/components/schemas/Condition"
+        lot: { type: string, maxLength: 20, description: "GS1 AI 10 (ADR 0031)." }
+        expiry: { type: string, format: date, description: "Expiry date (AI 17), `YYYY-MM-DD` (ADR 0031)." }
+        bestBefore: { type: string, format: date, description: "Best-before date (AI 15), `YYYY-MM-DD` (ADR 0031)." }
+        productionDate: { type: string, format: date, description: "Production date (AI 11), `YYYY-MM-DD` (ADR 0031)." }
+        shelfLifeOverrideReason:
+          type: string
+          enum: [supplier-agreed, quality-approved, urgent-demand]
+          description: |
+            Accepts goods with less than the product's minimum shelf life at
+            receipt (ADR 0031). It never accepts expired or undated goods.
     ReceiptLine:
       type: object
       required: [lineNo, sku, expectedQty, receivedGood, receivedDamaged]
