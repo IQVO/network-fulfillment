@@ -47,6 +47,10 @@ var asnRefusals = replayclass.NewTable(
 		"unsupported-pack-level",
 		"unknown-gtin",
 		"version-mismatch",
+		// Shelf-life refusals (their ADR 0031): the product's rule can be withdrawn or changed.
+		"expiry-missing",
+		"goods-expired",
+		"short-shelf-life",
 	},
 	[]string{
 		// RETRYABLE at the callee, TERMINAL here: a mixed slug (invalid JSON, or an

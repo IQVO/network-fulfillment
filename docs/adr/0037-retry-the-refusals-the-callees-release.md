@@ -125,6 +125,11 @@ table lists the 26 `RETRYABLE` that are not a 5xx and the `FINAL` ones this rout
 | `unknown-dock-door` | 422 | not in its table | terminal | named by the OpenAPI text, not answered by this route |
 | any other slug, no problem document | 400/404/409/422 | unknown | terminal | an unknown refusal never loops |
 
+> **Amended 2027-01-02.** inbound-receiving added shelf-life refusals (its ADR 0031).
+> `expiry-missing`, `goods-expired` and `short-shelf-life` (422) are `RETRYABLE` in its class
+> table and are retried here: the product's rule can be withdrawn or changed. The counts and the
+> table above predate them.
+
 order-management, `POST /orders` and `POST /orders/{id}/releases` (ADR 0054). 32 problem types,
 14 `FINAL`, 18 `RETRYABLE`, no `OUTCOME`:
 
